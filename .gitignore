@@ -38,3 +38,6 @@ src/main/resources/application.yml
 
 lichtrinh.md
 cautruc.md
+.env
+.dockerignore
+docker-compose.yml
