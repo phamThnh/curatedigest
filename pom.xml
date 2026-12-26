@@ -14,8 +14,8 @@
     <version>0.0.1-SNAPSHOT</version>
     <packaging>war</packaging>
     <!-- Khi dev chạy bằng IDE hoặc mvn spring-boot:run để mặc định; nếu cần đóng gói triển khai JSP độc lập có thể đổi thành <packaging>war</packaging> -->
-    <name>curatedigest</name>
-    <description>CurateDigest Lite - Nen tang quan ly link, tai lieu, chatbot AI va ban tin ca nhan hoa</description>
+    <name>curatedigist</name>
+    <description>CurateDigist Lite - Nen tang quan ly link, tai lieu, chatbot AI va ban tin ca nhan hoa</description>
 
     <properties>
         <java.version>21</java.version>

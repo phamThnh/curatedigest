@@ -1,0 +1,331 @@
+/* ==========================================================================
+   CurateDigest Lite — Custom Stylesheet
+   Path: src/main/webapp/resources/css/custom.css
+   Bổ trợ cho Tailwind CSS (head.jsp, index.jsp & các trang đọc bài / bản tin)
+   ========================================================================== */
+
+:root {
+    --cd-primary: #2563eb;
+    --cd-primary-hover: #1d4ed8;
+    --cd-surface: #ffffff;
+    --cd-bg: #f8fafc;
+    --cd-border: #e2e8f0;
+    --cd-text: #1e293b;
+    --cd-muted: #64748b;
+    --cd-scrollbar-thumb: #cbd5e1;
+    --cd-scrollbar-thumb-hover: #94a3b8;
+}
+
+/* ---------- Base & Accessibility ---------- */
+html {
+    scroll-behavior: smooth;
+}
+
+body {
+    text-rendering: optimizeLegibility;
+}
+
+::selection {
+    background-color: #dbeafe;
+    color: #1e3a8a;
+}
+
+:focus-visible {
+    outline: 2px solid var(--cd-primary);
+    outline-offset: 2px;
+}
+
+/* ---------- Custom Scrollbar (Chat & Sidebar & Mobile Chips) ---------- */
+#chatMessages,
+aside .sticky {
+    scrollbar-width: thin;
+    scrollbar-color: var(--cd-scrollbar-thumb) transparent;
+}
+
+#chatMessages::-webkit-scrollbar,
+aside .sticky::-webkit-scrollbar {
+    width: 6px;
+}
+
+#chatMessages::-webkit-scrollbar-track,
+aside .sticky::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+#chatMessages::-webkit-scrollbar-thumb,
+aside .sticky::-webkit-scrollbar-thumb {
+    background-color: var(--cd-scrollbar-thumb);
+    border-radius: 9999px;
+}
+
+#chatMessages::-webkit-scrollbar-thumb:hover,
+aside .sticky::-webkit-scrollbar-thumb:hover {
+    background-color: var(--cd-scrollbar-thumb-hover);
+}
+
+/* Ẩn thanh cuộn ngang thô trên dải chip lọc mobile */
+.overflow-x-auto {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.overflow-x-auto::-webkit-scrollbar {
+    display: none;
+}
+
+/* ---------- Loading Spinner (dùng trong #ingestSubmitBtn & #skeletonCard) ---------- */
+/* Dùng :not(.hidden) để không bao giờ ghi đè class .hidden của Tailwind */
+.spinner:not(.hidden) {
+    display: inline-block;
+}
+
+.spinner {
+    width: 0.95rem;
+    height: 0.95rem;
+    border-radius: 9999px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    flex-shrink: 0;
+    vertical-align: middle;
+    animation: cd-spin 0.7s linear infinite;
+}
+
+@keyframes cd-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* ---------- Skeleton Loading Shimmer (#skeletonCard) ---------- */
+.skeleton-shimmer {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(
+            90deg,
+            #e2e8f0 25%,
+            #f1f5f9 50%,
+            #e2e8f0 75%
+    );
+    background-size: 200% 100%;
+    animation: cd-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes cd-shimmer {
+    0% {
+        background-position: 200% 0;
+    }
+    100% {
+        background-position: -200% 0;
+    }
+}
+
+/* ---------- Alert Banner Entrance (.alert-banner & #ajaxAlert) ---------- */
+.alert-banner,
+#ajaxAlert:not(.hidden) {
+    animation: cd-slide-down 0.22s ease-out;
+}
+
+@keyframes cd-slide-down {
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* ---------- Article Card Interactions (.article-card) ---------- */
+.article-card {
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, opacity 0.2s ease;
+}
+
+.article-card:hover {
+    transform: translateY(-2px);
+}
+
+/* Hiệu ứng khi app.js đang xóa hoặc vừa thêm bài mới */
+.article-card.is-deleting {
+    opacity: 0.35;
+    transform: scale(0.97);
+    pointer-events: none;
+}
+
+.article-card.is-new {
+    animation: cd-card-in 0.3s ease-out;
+}
+
+@keyframes cd-card-in {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* ---------- Floating Knowledge Chatbot (#chatbotPanel & .typing-dots) ---------- */
+#chatbotPanel:not(.hidden) {
+    animation: cd-chat-pop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    transform-origin: bottom right;
+}
+
+@keyframes cd-chat-pop {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+#chatbotToggleBtn {
+    transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+#chatbotToggleBtn:hover {
+    transform: translateY(-2px);
+}
+
+#chatbotToggleBtn:active {
+    transform: translateY(0);
+}
+
+/* Ba chấm nhảy trong #chatTypingIndicator */
+.typing-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.typing-dots span {
+    width: 5px;
+    height: 5px;
+    border-radius: 9999px;
+    background-color: var(--cd-primary);
+    opacity: 0.4;
+    animation: cd-typing-bounce 1.2s ease-in-out infinite;
+}
+
+.typing-dots span:nth-child(2) {
+    animation-delay: 0.18s;
+}
+
+.typing-dots span:nth-child(3) {
+    animation-delay: 0.36s;
+}
+
+@keyframes cd-typing-bounce {
+    0%, 80%, 100% {
+        opacity: 0.35;
+        transform: translateY(0);
+    }
+    40% {
+        opacity: 1;
+        transform: translateY(-3px);
+    }
+}
+
+/* Định dạng link bài viết trích dẫn trong bong bóng chat AI */
+#chatMessages a {
+    color: var(--cd-primary);
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+#chatMessages a:hover {
+    color: var(--cd-primary-hover);
+}
+
+/* ---------- Reader & Digest Prose (dùng cho trang /read/{id} và /digests) ---------- */
+.article-prose {
+    color: #334155;
+    line-height: 1.8;
+    font-size: 1rem;
+}
+
+.article-prose h1,
+.article-prose h2,
+.article-prose h3 {
+    color: #0f172a;
+    font-weight: 700;
+    line-height: 1.35;
+    margin-top: 1.5em;
+    margin-bottom: 0.6em;
+}
+
+.article-prose p {
+    margin-bottom: 1.1em;
+}
+
+.article-prose ul,
+.article-prose ol {
+    padding-left: 1.5rem;
+    margin-bottom: 1.1em;
+}
+
+.article-prose ul {
+    list-style-type: disc;
+}
+
+.article-prose ol {
+    list-style-type: decimal;
+}
+
+.article-prose blockquote {
+    border-left: 3px solid var(--cd-primary);
+    background-color: #f8fafc;
+    padding: 0.75rem 1rem;
+    margin: 1.25rem 0;
+    border-radius: 0 0.5rem 0.5rem 0;
+    color: #475569;
+    font-style: italic;
+}
+
+.article-prose pre {
+    background-color: #0f172a;
+    color: #e2e8f0;
+    padding: 1rem;
+    border-radius: 0.75rem;
+    overflow-x: auto;
+    margin: 1.25rem 0;
+    font-size: 0.875rem;
+    line-height: 1.6;
+}
+
+.article-prose code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.875em;
+}
+
+.article-prose :not(pre) > code {
+    background-color: #f1f5f9;
+    color: #0f172a;
+    padding: 0.15rem 0.35rem;
+    border-radius: 0.35rem;
+}
+
+.article-prose img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 0.75rem;
+    margin: 1.25rem auto;
+}
+
+/* ---------- Reduced Motion Accessibility ---------- */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
