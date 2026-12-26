@@ -39,7 +39,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     List<Article> searchByKeyword(@Param("kw") String keyword);
 
     //Lấy danh sách bài viết bị link chết/lỗi.
-    @Query("SELECT a FROM Article a WHERE a.linkHealth <> :linkHealth ORDER BY a.createdAt DESC")
+    @Query("SELECT a FROM Article a LEFT JOIN FETCH a.tags WHERE a.linkHealth <> :linkHealth ORDER BY a.createdAt DESC")
     List<Article> findByLinkHealthNot(@Param("linkHealth") LinkHealthStatus linkHealth);
 
     //Tìm các bài viết lưu quá 6 tháng chưa mở đọc.
@@ -47,6 +47,5 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     List<Article> findStaleArticles(@Param("cutoffDate") LocalDateTime cutoffDate);
 
     //Lấy nhanh 5 bài chưa đọc mới nhất để tạo Bản tin tuần tự động
-    @Query("SELECT DISTINCT a FROM Article a WHERE a.status = :status ORDER BY a.createdAt DESC LIMIT 5")
     List<Article> findTop5ByStatusOrderByCreatedAtDesc(@Param("status") ArticleStatus status);
 }

@@ -16,7 +16,7 @@ public interface DigestRepository extends JpaRepository<Digest,Long> {
     List<Digest> findAllWithArticles();
 
     //Tìm bản tin công khai theo đường dẫn slug kèm danh sách bài viết.
-    @Query("SELECT DISTINCT d FROM Digest d LEFT JOIN FETCH d.articles WHERE d.publicSlug = :slug ORDER BY d.createdAt DESC")
+    @Query("SELECT d FROM Digest d LEFT JOIN FETCH d.articles WHERE d.publicSlug = :slug ORDER BY d.createdAt DESC")
     Optional<Digest> findByPublicSlugWithArticles(@Param("slug") String slug);
 
     //Kiểm tra trùng slug trước khi lưu.
