@@ -2,9 +2,6 @@
 <%@ taglib prefix="c" uri="jakarta.tags.core" %>
 <%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
 <%@ taglib prefix="fmt" uri="jakarta.tags.fmt" %>
-<%
-    pageContext.setAttribute("newLineChar", "\n");
-%>
 <c:set var="ctx" value="${pageContext.request.contextPath}" />
 <!DOCTYPE html>
 <html lang="vi">
@@ -76,6 +73,12 @@
                         <span id="ingestSpinner" class="spinner hidden"></span>
                         <span id="ingestBtnText">+ Lưu &amp; Tóm tắt AI</span>
                     </button>
+                    <button type="button"
+                            id="openManualModalBtn"
+                            title="Dán nội dung thủ công (Facebook, group kín, bài chặn bot)"
+                            class="inline-flex items-center justify-center px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition shrink-0">
+                        Dán tay
+                    </button>
                 </form>
 
             </div>
@@ -139,9 +142,13 @@
                class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${param.status == 'UNREAD' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
                 Chưa đọc
             </a>
-            <a href="${ctx}/?status=READ"
-               class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${param.status == 'READ' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
-                Đã đọc
+            <a href="${ctx}/?status=READING"
+               class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${param.status == 'READING' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
+                Đang đọc
+            </a>
+            <a href="${ctx}/?status=ARCHIVED"
+               class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${param.status == 'ARCHIVED' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
+                Lưu trữ
             </a>
             <c:forEach items="${categories}" var="cat">
                 <c:url var="catUrl" value="/">
@@ -187,7 +194,7 @@
                     </div>
                 </form>
 
-                <!-- Status Filter -->
+                <!-- Status Filter (khớp enum ArticleStatus: UNREAD, READING, ARCHIVED) -->
                 <div>
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Trạng thái</h2>
                     <ul class="space-y-1 text-sm">
@@ -221,17 +228,32 @@
                             </a>
                         </li>
                         <li>
-                            <c:url var="readStatusUrl" value="/">
-                                <c:param name="status" value="READ" />
+                            <c:url var="readingStatusUrl" value="/">
+                                <c:param name="status" value="READING" />
                                 <c:if test="${not empty param.q}"><c:param name="q" value="${param.q}" /></c:if>
                                 <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
                                 <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
                             </c:url>
-                            <a href="${readStatusUrl}"
-                               class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${param.status == 'READ' ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
-                                <span>Đã đọc</span>
-                                <c:if test="${not empty readCount}">
-                                    <span class="text-xs text-slate-400">${readCount}</span>
+                            <a href="${readingStatusUrl}"
+                               class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${param.status == 'READING' ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
+                                <span>Đang đọc</span>
+                                <c:if test="${not empty readingCount}">
+                                    <span class="text-xs text-slate-400">${readingCount}</span>
+                                </c:if>
+                            </a>
+                        </li>
+                        <li>
+                            <c:url var="archivedStatusUrl" value="/">
+                                <c:param name="status" value="ARCHIVED" />
+                                <c:if test="${not empty param.q}"><c:param name="q" value="${param.q}" /></c:if>
+                                <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
+                                <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
+                            </c:url>
+                            <a href="${archivedStatusUrl}"
+                               class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${param.status == 'ARCHIVED' ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
+                                <span>Lưu trữ</span>
+                                <c:if test="${not empty archivedCount}">
+                                    <span class="text-xs text-slate-400">${archivedCount}</span>
                                 </c:if>
                             </a>
                         </li>
@@ -319,8 +341,11 @@
                             <c:when test="${param.status == 'UNREAD'}">
                                 Bài viết chưa đọc
                             </c:when>
-                            <c:when test="${param.status == 'READ'}">
-                                Bài viết đã đọc
+                            <c:when test="${param.status == 'READING'}">
+                                Bài viết đang đọc
+                            </c:when>
+                            <c:when test="${param.status == 'ARCHIVED'}">
+                                Bài viết đã lưu trữ
                             </c:when>
                             <c:otherwise>
                                 Tất cả bài viết
@@ -382,20 +407,35 @@
                                      class="article-card bg-white rounded-xl border border-slate-200 p-5 flex flex-col justify-between gap-4 hover:shadow-md hover:border-slate-300 transition">
 
                                 <div class="space-y-3">
-                                    <!-- Top Row: Category + Read Status -->
+                                    <!-- Top Row: Category + ArticleStatus -->
                                     <div class="flex items-center justify-between gap-2">
-                                        <span class="inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-md bg-blue-50 text-blue-700 border border-blue-100 truncate max-w-[70%]">
+                                        <span class="inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-md bg-blue-50 text-blue-700 border border-blue-100 truncate max-w-[65%]">
                                             <c:out value="${not empty article.category ? article.category : 'Chưa phân loại'}" />
                                         </span>
 
-                                        <span class="inline-flex items-center gap-1 text-xs font-medium ${article.read ? 'text-emerald-600' : 'text-amber-600'}"
-                                              title="${article.read ? 'Đã đọc' : 'Chưa đọc'}">
-                                            <span class="w-2 h-2 rounded-full ${article.read ? 'bg-emerald-500' : 'bg-amber-400'}"></span>
-                                            <c:out value="${article.read ? 'Đã đọc' : 'Chưa đọc'}" />
-                                        </span>
+                                        <c:choose>
+                                            <c:when test="${article.status == 'READING'}">
+                                                <span class="inline-flex items-center gap-1 text-xs font-medium text-blue-600 shrink-0" title="Đang đọc">
+                                                    <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                                                    Đang đọc
+                                                </span>
+                                            </c:when>
+                                            <c:when test="${article.status == 'ARCHIVED'}">
+                                                <span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 shrink-0" title="Đã lưu trữ">
+                                                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                                    Lưu trữ
+                                                </span>
+                                            </c:when>
+                                            <c:otherwise>
+                                                <span class="inline-flex items-center gap-1 text-xs font-medium text-amber-600 shrink-0" title="Chưa đọc">
+                                                    <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                                                    Chưa đọc
+                                                </span>
+                                            </c:otherwise>
+                                        </c:choose>
                                     </div>
 
-                                    <!-- Title & Source Meta -->
+                                    <!-- Title & Source URL -->
                                     <div>
                                         <h2 class="text-base font-semibold text-slate-900 leading-snug line-clamp-2 hover:text-blue-600 transition">
                                             <a href="${ctx}/read/${article.id}">
@@ -403,20 +443,18 @@
                                             </a>
                                         </h2>
                                         <p class="mt-1 text-xs text-slate-400 truncate">
-                                            <c:out value="${article.originalUrl}" />
+                                            <c:out value="${article.url}" />
                                         </p>
                                     </div>
 
-                                    <!-- AI Summary (tách tối đa 3 ý theo ký tự xuống dòng) -->
-                                    <c:if test="${not empty article.aiSummary}">
+                                    <!-- AI Summary (gọi getSummaryBullets() trong Article.java: tự làm sạch bullet & giới hạn 3 ý) -->
+                                    <c:if test="${not empty article.summaryBullets}">
                                         <ul class="space-y-1.5 text-sm text-slate-600 leading-relaxed">
-                                            <c:forEach items="${fn:split(article.aiSummary, newLineChar)}" var="line" varStatus="st">
-                                                <c:if test="${not empty fn:trim(line) and st.index < 3}">
-                                                    <li class="flex items-start gap-2">
-                                                        <span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0"></span>
-                                                        <span class="line-clamp-2"><c:out value="${fn:trim(line)}" /></span>
-                                                    </li>
-                                                </c:if>
+                                            <c:forEach items="${article.summaryBullets}" var="bullet">
+                                                <li class="flex items-start gap-2">
+                                                    <span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0"></span>
+                                                    <span class="line-clamp-2"><c:out value="${bullet}" /></span>
+                                                </li>
                                             </c:forEach>
                                         </ul>
                                     </c:if>
@@ -577,6 +615,90 @@
         </button>
     </div>
 
+    <!-- ==================== MANUAL PASTE MODAL ==================== -->
+    <div id="manualPasteModal"
+         class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="manualModalTitle">
+        <div class="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+            <!-- Header -->
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                    <h2 id="manualModalTitle" class="text-base font-bold text-slate-900">
+                        Dán nội dung thủ công
+                    </h2>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Dùng cho bài Facebook, group kín hoặc trang web chặn trích xuất tự động.
+                    </p>
+                </div>
+                <button type="button"
+                        id="closeManualModalBtn"
+                        class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
+                        aria-label="Đóng">
+                    &times;
+                </button>
+            </div>
+
+            <!-- Form -->
+            <form id="manualIngestForm"
+                  action="${ctx}/api/articles"
+                  method="post"
+                  class="p-5 space-y-4">
+                <div>
+                    <label for="manualUrlInput" class="block text-xs font-semibold text-slate-700 mb-1">
+                        Đường dẫn bài gốc <span class="text-red-500">*</span>
+                    </label>
+                    <input type="url"
+                           id="manualUrlInput"
+                           name="url"
+                           required
+                           maxlength="1000"
+                           placeholder="https://www.facebook.com/..."
+                           class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 focus:bg-white transition" />
+                </div>
+
+                <div>
+                    <label for="manualTitleInput" class="block text-xs font-semibold text-slate-700 mb-1">
+                        Tiêu đề <span class="font-normal text-slate-400">(không bắt buộc — để trống sẽ tự lấy dòng đầu)</span>
+                    </label>
+                    <input type="text"
+                           id="manualTitleInput"
+                           name="title"
+                           maxlength="500"
+                           placeholder="Nhập tiêu đề bài viết..."
+                           class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 focus:bg-white transition" />
+                </div>
+
+                <div>
+                    <label for="manualContentInput" class="block text-xs font-semibold text-slate-700 mb-1">
+                        Nội dung bài viết <span class="text-red-500">*</span>
+                    </label>
+                    <textarea id="manualContentInput"
+                              name="rawContent"
+                              required
+                              rows="8"
+                              placeholder="Sao chép toàn bộ nội dung bài viết (nhớ bấm 'Xem thêm' trên Facebook trước khi copy) và dán vào đây..."
+                              class="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 focus:bg-white transition resize-y"></textarea>
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                    <button type="button"
+                            id="cancelManualModalBtn"
+                            class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition">
+                        Hủy
+                    </button>
+                    <button type="submit"
+                            id="manualSubmitBtn"
+                            class="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed rounded-lg shadow-sm transition">
+                        <span id="manualSpinner" class="spinner hidden"></span>
+                        <span id="manualBtnText">Lưu &amp; Tóm tắt AI</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- ==================== SCRIPTS ==================== -->
     <script>
         window.APP_CONTEXT_PATH = '${ctx}';
@@ -603,6 +725,69 @@
             if (closeBtn && panel) {
                 closeBtn.addEventListener('click', () => toggleChat(false));
             }
+        })();
+
+        // Bật/tắt modal Dán nội dung thủ công
+        (function () {
+            const modal = document.getElementById('manualPasteModal');
+            const openBtn = document.getElementById('openManualModalBtn');
+            const closeBtn = document.getElementById('closeManualModalBtn');
+            const cancelBtn = document.getElementById('cancelManualModalBtn');
+            const topUrlInput = document.getElementById('articleUrlInput');
+            const manualUrlInput = document.getElementById('manualUrlInput');
+            const manualContentInput = document.getElementById('manualContentInput');
+            const manualForm = document.getElementById('manualIngestForm');
+            const manualSubmitBtn = document.getElementById('manualSubmitBtn');
+            const manualSpinner = document.getElementById('manualSpinner');
+            const manualBtnText = document.getElementById('manualBtnText');
+
+            if (!modal) return;
+
+            function openManualModal(prefillUrl) {
+                const candidateUrl = (typeof prefillUrl === 'string' && prefillUrl.trim())
+                    ? prefillUrl.trim()
+                    : (topUrlInput ? topUrlInput.value.trim() : '');
+
+                if (candidateUrl && manualUrlInput) {
+                    manualUrlInput.value = candidateUrl;
+                }
+
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+
+                if (manualUrlInput && manualUrlInput.value.trim()) {
+                    manualContentInput?.focus();
+                } else {
+                    manualUrlInput?.focus();
+                }
+            }
+
+            function closeManualModal() {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+
+            window.openManualPasteModal = openManualModal;
+
+            openBtn?.addEventListener('click', () => openManualModal());
+            closeBtn?.addEventListener('click', closeManualModal);
+            cancelBtn?.addEventListener('click', closeManualModal);
+
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) closeManualModal();
+            });
+
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
+                    closeManualModal();
+                }
+            });
+
+            manualForm?.addEventListener('submit', () => {
+                if (manualSubmitBtn) manualSubmitBtn.disabled = true;
+                manualSpinner?.classList.remove('hidden');
+                if (manualBtnText) manualBtnText.textContent = 'Đang tóm tắt AI...';
+            });
         })();
     </script>
     <script src="${ctx}/resources/js/app.js"></script>
