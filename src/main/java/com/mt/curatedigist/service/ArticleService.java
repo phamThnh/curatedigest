@@ -1,4 +1,283 @@
 package com.mt.curatedigist.service;
 
+import com.mt.curatedigist.dto.AiEnrichmentResult;
+import com.mt.curatedigist.entity.Article;
+import com.mt.curatedigist.entity.ArticleStatus;
+import com.mt.curatedigist.entity.LinkHealthStatus;
+import com.mt.curatedigist.entity.Tag;
+import com.mt.curatedigist.exception.AiServiceException;
+import com.mt.curatedigist.exception.ResourceNotFoundException;
+import com.mt.curatedigist.exception.ScrapingFailedException;
+import com.mt.curatedigist.repository.ArticleRepository;
+import com.mt.curatedigist.repository.ChatMessageRepository;
+import com.mt.curatedigist.repository.TagRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+@Service
 public class ArticleService {
+    private final ArticleRepository articleRepository;
+    private final TagRepository tagRepository;
+    private final ChatMessageRepository chatMessageRepository;
+    private final WebScraperService scraperService;
+    private final GeminiAiService aiService;
+
+    public ArticleService(ArticleRepository articleRepository,
+                          TagRepository tagRepository,
+                          ChatMessageRepository chatMessageRepository,
+                          WebScraperService scraperService,
+                          GeminiAiService aiService) {
+        this.articleRepository = articleRepository;
+        this.tagRepository = tagRepository;
+        this.chatMessageRepository = chatMessageRepository;
+        this.scraperService = scraperService;
+        this.aiService = aiService;
+    }
+
+    // Scrape bằng Jsoup rồi gọi enrichAndSaveArticle(...)
+    @Transactional
+    public Article saveNewArticle(String url) {
+        Map<String, String> map = scraperService.scrapeUrl(url);
+        if (map == null) {
+            throw new ScrapingFailedException("Không thể truy cập hoặc trích xuất nội dung từ URL: " + url);
+        }
+        String title = map.get("title");
+        String thumbnailUrl = map.get("thumbnailUrl");
+        String cleanContent = map.get("cleanContent");
+
+        return enrichAndSaveArticle(url.trim(), title, thumbnailUrl, cleanContent);
+    }
+
+    // Lưu từ chế độ Dán tay (bỏ qua Jsoup)
+    @Transactional
+    public Article saveFromManualInput(String url, String title, String rawContent) {
+        if (url == null || url.isBlank()) {
+            throw new IllegalArgumentException("Đường dẫn bài gốc không được để trống.");
+        }
+        String cleanUrl = url.trim();
+        validateHttpUrl(cleanUrl);
+
+        if (rawContent == null || rawContent.isBlank()) {
+            throw new IllegalArgumentException("Nội dung không được để trống.");
+        }
+
+        // Gán lại kết quả sau khi chuẩn hóa xuống dòng
+        String cleanContent = rawContent.trim()
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .replaceAll("\\n{3,}", "\n\n")
+                .trim();
+
+        // Ưu tiên title do người dùng nhập; nếu trống thì lấy dòng đầu tiên
+        String finalTitle;
+        if (title != null && !title.isBlank()) {
+            finalTitle = title.trim();
+        } else {
+            String firstLine = cleanContent.lines()
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .findFirst()
+                    .orElse("Bài viết không có tiêu đề");
+
+            finalTitle = firstLine.length() > 120
+                    ? firstLine.substring(0, 117).trim() + "..."
+                    : firstLine;
+        }
+
+        return enrichAndSaveArticle(cleanUrl, finalTitle, null, cleanContent);
+    }
+
+    // Lọc danh sách bài viết theo bộ lọc người dùng chọn trên trang chủ
+    @Transactional(readOnly = true)
+    public List<Article> getFilteredArticles(ArticleStatus status, String tag, Boolean favorite, String keyword) {
+        String cleanTag = null;
+        if (tag != null && !tag.isBlank()) {
+            String normalizedTag = tag.trim().replaceFirst("^#+", "").toLowerCase();
+            if (!normalizedTag.isEmpty()) {
+                cleanTag = normalizedTag;
+            }
+        }
+
+        Boolean cleanFavorite = Boolean.TRUE.equals(favorite) ? Boolean.TRUE : null;
+
+        String kwPattern = null;
+        if (keyword != null && !keyword.isBlank()) {
+            kwPattern = "%" + keyword.trim().toLowerCase() + "%";
+        }
+
+        return articleRepository.filterArticles(status, cleanTag, cleanFavorite, kwPattern);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Tag> getAllTags() {
+        List<Tag> tags = tagRepository.findAllByOrderByNameAsc();
+        return tags != null ? tags : Collections.emptyList();
+    }
+
+    // Mở bài đọc: cập nhật lastOpenedAt và chuyển UNREAD -> READING
+    @Transactional
+    public Article openArticleForReading(Long id) {
+        Article article = articleRepository.findByIdWithTags(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+        article.setLastOpenedAt(LocalDateTime.now());
+        if (ArticleStatus.UNREAD.equals(article.getStatus())) {
+            article.setStatus(ArticleStatus.READING);
+        }
+        return articleRepository.save(article);
+    }
+
+    // Đổi trạng thái đọc
+    @Transactional
+    public void updateStatus(Long id, ArticleStatus newStatus) {
+        if (id == null) throw new IllegalArgumentException("Id không tồn tại");
+        if (newStatus == null) throw new IllegalArgumentException("Trạng thái bài viết không hợp lệ");
+        Article article = articleRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+        article.setStatus(newStatus);
+        articleRepository.save(article);
+    }
+
+    // Đảo trạng thái Yêu thích
+    @Transactional
+    public boolean toggleFavorite(Long id) {
+        if (id == null) throw new IllegalArgumentException("Id không tồn tại");
+        Article article = articleRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+
+        boolean updated = !Boolean.TRUE.equals(article.getIsFavorite());
+        article.setIsFavorite(updated);
+        articleRepository.save(article);
+        return updated;
+    }
+
+    // Xóa 1 bài viết (FK ON DELETE CASCADE tự dọn liên kết)
+    @Transactional
+    public void deleteArticle(Long id) {
+        if (id == null) throw new IllegalArgumentException("Id không tồn tại");
+        if (!articleRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Bài viết không tồn tại");
+        }
+        articleRepository.deleteById(id);
+    }
+
+    // Hàm dùng chung: gọi aiService.enrichArticle(), tính thời gian đọc, gắn tags và lưu DB
+    private Article enrichAndSaveArticle(String url, String title, String thumbnailUrl, String cleanContent) {
+        String safeUrl = truncate(url != null ? url.trim() : "", 1000);
+        String safeTitle = truncate(
+                (title != null && !title.isBlank()) ? title.trim() : safeUrl,
+                500
+        );
+        String safeThumbnailUrl = (thumbnailUrl != null && !thumbnailUrl.isBlank())
+                ? truncate(thumbnailUrl.trim(), 1000)
+                : null;
+        String safeContent = cleanContent != null ? cleanContent.trim() : "";
+
+        AiEnrichmentResult result = aiService.enrichArticle(safeTitle, safeContent);
+        if (result == null) {
+            throw new AiServiceException("Dữ liệu AI trả về không hợp lệ");
+        }
+
+        String summary = formatSummary(result.getSummary());
+        String category = truncate(
+                (result.getCategory() != null && !result.getCategory().isBlank())
+                        ? result.getCategory().trim()
+                        : "Chưa phân loại",
+                100
+        );
+        List<String> tags = result.getTag();
+
+        int readingTimeMinutes = calculateReadingMinutes(safeContent);
+        Article article = Article.builder()
+                .url(safeUrl)
+                .title(safeTitle)
+                .thumbnailUrl(safeThumbnailUrl)
+                .cleanContent(safeContent)
+                .aiSummary(summary)
+                .category(category)
+                .readingTimeMinutes(readingTimeMinutes)
+                .status(ArticleStatus.UNREAD)
+                .isFavorite(false)
+                .linkHealth(LinkHealthStatus.ALIVE)
+                .lastHttpStatus(200)
+                .tags(findOrCreateTags(tags))
+                .build();
+
+        return articleRepository.save(article);
+    }
+
+    // Tìm Tag theo tên, nếu chưa có thì tạo mới
+    private Set<Tag> findOrCreateTags(List<String> tagNames) {
+        Set<Tag> resolvedTags = new LinkedHashSet<>();
+        if (tagNames == null || tagNames.isEmpty()) {
+            return resolvedTags;
+        }
+
+        Set<String> normalizedTagNames = tagNames.stream()
+                .map(this::normalizeTagName)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        for (String name : normalizedTagNames) {
+            Tag tag = tagRepository.findByNameIgnoreCase(name)
+                    .orElseGet(() -> tagRepository.save(Tag.builder().name(name).build()));
+            resolvedTags.add(tag);
+        }
+        return resolvedTags;
+    }
+
+    // Chuẩn hóa tagName (tối đa 50 ký tự khớp cột DB)
+    private String normalizeTagName(String tagName) {
+        if (tagName == null) return "";
+        String cleaned = tagName.trim()
+                .replaceFirst("^#+", "")
+                .toLowerCase()
+                .replaceAll("\\s+", "-");
+        return truncate(cleaned, 50);
+    }
+
+    // Format List<String> summary thành chuỗi summary để lưu vào Article
+    private String formatSummary(List<String> aiSummary) {
+        if (aiSummary == null || aiSummary.isEmpty()) return "";
+        return aiSummary.stream()
+                .filter(s -> s != null && !s.isBlank())
+                .map(String::trim)
+                .limit(3)
+                .collect(Collectors.joining("\n"));
+    }
+
+    // Đếm số từ và chia cho 200.0 (tối thiểu 1 phút)
+    private int calculateReadingMinutes(String text) {
+        if (text == null || text.isBlank()) return 1;
+        int count = text.trim().split("\\s+").length;
+        return Math.max(1, (int) Math.ceil(count / 200.0));
+    }
+
+    private void validateHttpUrl(String cleanUrl) {
+        try {
+            URI uri = new URI(cleanUrl);
+            String scheme = uri.getScheme();
+            if (scheme == null
+                    || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
+                    || uri.getHost() == null) {
+                throw new IllegalArgumentException("URL không hợp lệ (chỉ hỗ trợ http/https): " + cleanUrl);
+            }
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("URL không hợp lệ: " + cleanUrl);
+        }
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) return value;
+        return value.substring(0, maxLength);
+    }
 }

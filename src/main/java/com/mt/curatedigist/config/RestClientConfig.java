@@ -1,5 +1,7 @@
 package com.mt.curatedigist.config;
 
+import com.mt.curatedigist.dto.AiEnrichmentResult;
+import com.mt.curatedigist.util.PromptTemplates;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

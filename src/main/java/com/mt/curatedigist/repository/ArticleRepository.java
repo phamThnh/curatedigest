@@ -48,4 +48,17 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     //Lấy nhanh 5 bài chưa đọc mới nhất để tạo Bản tin tuần tự động
     List<Article> findTop5ByStatusOrderByCreatedAtDesc(@Param("status") ArticleStatus status);
+
+    @Query("SELECT DISTINCT a FROM Article LEFT JOIN FETCH a.tags WHERE" +
+            "(:status IS NULL OR a.status = :status)" +
+            "AND (:favorite IS NULL OR a.favorite = :favorite)" +
+            "AND (:tag IS NULL OR EXISTS (SELECT 1 FROM a.tags t WHERE LOWER(t.name) = :tag))" +
+            "AND (kwPattern IS NULL OR LOWER(a.title) LIKE :kwPattern OR LOWER(a.aiSummary) = :kwPattern)" +
+            "ORDER BY a.createdAt DESC")
+    List<Article> filterArticles(
+            @Param("status") ArticleStatus status,
+            @Param("tag") String tag,
+            @Param("favorite") Boolean favorite,
+            @Param("kwPattern") String kwPattern
+    );
 }

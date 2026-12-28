@@ -25,8 +25,8 @@ public class WebScraperService {
 
     private static final String BLOCK_SELECTOR = "h1, h2, h3, h4, p, li, blockquote, pre";
 
-    private static final String FACEBOOK_BLOCKED_MSG =
-            "Facebook chặn trích xuất tự động. Hãy sao chép nội dung bài viết và dùng chế độ Dán văn bản thủ công.";
+    private static final String WEB_BLOCKED_MSG =
+            "Trang web chặn trích xuất tự động. Hãy sao chép nội dung bài viết và dùng chế độ Dán văn bản thủ công.";
 
     @Value("${gemini.api.connect-timeout-ms:10000}")
     private int connectTimeOutMs;
@@ -87,7 +87,7 @@ public class WebScraperService {
                     cleanContent = ogDesc;
                 }
                 if (looksLikeLoginWall(cleanContent)) {
-                    throw new ScrapingFailedException(FACEBOOK_BLOCKED_MSG);
+                    throw new ScrapingFailedException(WEB_BLOCKED_MSG);
                 }
             }
 
@@ -102,7 +102,7 @@ public class WebScraperService {
         } catch (Exception e) {
             log.warn("Không thể scrape URL [{}]: {}", cleanURL, e.getMessage());
             if (isFacebook) {
-                throw new ScrapingFailedException(FACEBOOK_BLOCKED_MSG);
+                throw new ScrapingFailedException(WEB_BLOCKED_MSG);
             }
             throw new ScrapingFailedException("Không thể truy cập hoặc trích xuất nội dung từ URL: " + cleanURL);
         }
