@@ -37,10 +37,20 @@ public class GlobalExceptionHandler {
     @ResponseBody
     public ResponseEntity<Map<String,String>> handleScrapingError(ScrapingFailedException ex) {
         log.warn("Lỗi bóc tách URL: {}", ex.getMessage());
-        String message = ex != null ? ex.getMessage() : "Không tìm thấy tài nguyên yêu cầu.";
+        String message = ex != null ? ex.getMessage() : "URL không hợp lệ.";
 
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Map.of("error", message));
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    @ResponseBody
+    public ResponseEntity<Map<String,String>> handleIllegalArgument(IllegalArgumentException e) {
+        log.warn("Lỗi truyền tham số");
+        String message = e != null ? e.getMessage() : "Tham số truyền vào không hợp lệ";
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(Map.of("error",message));
     }
 
     //Trả về HTTP 502 kèm JSON thông báo lỗi khi gọi Gemini API.

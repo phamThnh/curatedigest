@@ -11,17 +11,15 @@ import com.mt.curatedigist.exception.ScrapingFailedException;
 import com.mt.curatedigist.repository.ArticleRepository;
 import com.mt.curatedigist.repository.ChatMessageRepository;
 import com.mt.curatedigist.repository.TagRepository;
+import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.LocalDateTime;
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -99,7 +97,23 @@ public class ArticleService {
 
     // Lọc danh sách bài viết theo bộ lọc người dùng chọn trên trang chủ
     @Transactional(readOnly = true)
-    public List<Article> getFilteredArticles(ArticleStatus status, String tag, Boolean favorite, String keyword) {
+    public Page<Article> getFilteredArticles(String status, String tag,
+                                             Boolean favorite, String category,
+                                             String keyword, String sort,
+                                             int page, int size) {
+        //tạo sort
+        Sort.Direction direction = "oldest".equalsIgnoreCase(sort) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Pageable pageable = PageRequest.of(page,size,Sort.by(direction,"createdAt"));
+
+        //kiểm tra status
+        ArticleStatus articleStatus = null;
+        if(status != null && !status.isBlank()) {
+            try {
+                articleStatus = ArticleStatus.valueOf(status);
+            } catch (IllegalArgumentException e) {
+                return Page.empty(pageable);
+            }
+        }
         String cleanTag = null;
         if (tag != null && !tag.isBlank()) {
             String normalizedTag = tag.trim().replaceFirst("^#+", "").toLowerCase();
@@ -108,14 +122,46 @@ public class ArticleService {
             }
         }
 
+        String cleanCategory = (category != null && !category.isBlank())
+                ? category.trim().toLowerCase()
+                : null;
         Boolean cleanFavorite = Boolean.TRUE.equals(favorite) ? Boolean.TRUE : null;
 
         String kwPattern = null;
         if (keyword != null && !keyword.isBlank()) {
             kwPattern = "%" + keyword.trim().toLowerCase() + "%";
         }
+        //B1: phân trang và lấy danh sách ID
+        Page<Long> idPage = articleRepository.findFilteredArticleIds(articleStatus,cleanTag,cleanFavorite,cleanCategory,kwPattern,pageable);
+        List<Long> ids = idPage.getContent();
+        if (ids.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+        }
+        //B2: lấy danh sách bài viết dựa vào id và giữ nguyên sắp xếp
+        Map<Long, Article> articleMap = articleRepository.findAllByIdInWithTags(ids)
+                .stream().collect(Collectors.toMap(Article::getId, Function.identity(),(a,b)->a));
+        List<Article> articles = ids.stream().map(articleMap::get)
+                .filter(Objects::nonNull).toList();
 
-        return articleRepository.filterArticles(status, cleanTag, cleanFavorite, kwPattern);
+        return new PageImpl<>(articles,pageable,idPage.getTotalElements());
+    }
+
+    //Lấy danh sách danh mục phân biệt để hiển thị trên Sidebar và Mobile Filter
+    @Transactional(readOnly = true)
+    public List<String> getAllCategories() {
+        List<String> categories = articleRepository.findAllDistinctCategories();
+        if(categories.isEmpty()) return Collections.emptyList();
+        return categories;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Long> getStatusStats() {
+        Map<String,Long> map = new HashMap<>();
+        map.put("total",articleRepository.count());
+        map.put("unread",articleRepository.countByStatus(ArticleStatus.UNREAD));
+        map.put("reading",articleRepository.countByStatus(ArticleStatus.READING));
+        map.put("archived",articleRepository.countByStatus(ArticleStatus.ARCHIVED));
+        return map;
     }
 
     @Transactional(readOnly = true)
