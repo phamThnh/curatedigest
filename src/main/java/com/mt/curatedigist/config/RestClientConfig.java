@@ -30,7 +30,6 @@ public class RestClientConfig {
 
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
-
         return builder
                 .baseUrl(apiUrl)
                 .requestFactory(requestFactory)

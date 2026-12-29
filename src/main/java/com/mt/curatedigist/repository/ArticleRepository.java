@@ -38,11 +38,11 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     //ọc kết hợp nhiều điều kiện, sắp xếp và phân trang dưới SQL để lấy danh sách ID của trang hiện tại.
     @Query("""
-        SELECT a FROM Article a LEFT JOIN FETCH a.tags
+        SELECT a.id FROM Article a
         WHERE (:status IS NULL OR a.status = :status)
-        AND (:favorite IS NULL OR a.favorite = :favorite)
-        AND (:category IS NULL OR a.category = :category)
-        AND (:kwPattern IS NULL OR LOWER(a.title) LIKE :kwPatterm OR LOWER(a.aiSummary) = :aiSummary)
+        AND (:favorite IS NULL OR a.isFavorite = :favorite)
+        AND (:category IS NULL OR LOWER(a.category) = :category)
+        AND (:kwPattern IS NULL OR LOWER(a.title) LIKE :kwPattern OR LOWER(a.aiSummary) = :kwPattern)
         AND (:tag IS NULL OR EXISTS (SELECT 1 FROM a.tags t WHERE LOWER(t.name) = :tag))
         """)
     Page<Long> findFilteredArticleIds(@Param("status") ArticleStatus status, @Param("tag") String tag, @Param("favorite") Boolean favorite, @Param("category") String category, @Param("kwPattern") String kwPattern, Pageable pageable);

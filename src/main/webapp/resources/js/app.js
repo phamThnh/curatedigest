@@ -1,0 +1,603 @@
+(function () {
+    'use strict';
+
+    const CTX = window.APP_CONTEXT_PATH || '';
+
+    // ==================== HELPERS ====================
+
+    function escapeHtml(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function isSafeHttpUrl(url) {
+        if (!url || typeof url !== 'string') return false;
+        const trimmed = url.trim();
+        return /^https?:\/\//i.test(trimmed);
+    }
+
+    function showToast(message, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        if (!container) return;
+
+        const styles = {
+            success: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+            error: 'bg-red-50 text-red-800 border-red-200',
+            warning: 'bg-amber-50 text-amber-800 border-amber-200',
+            info: 'bg-blue-50 text-blue-800 border-blue-200'
+        };
+
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto flex items-start justify-between gap-3 px-4 py-3 text-sm rounded-xl border shadow-lg transition-all duration-300 ${styles[type] || styles.info}`;
+        toast.setAttribute('role', 'alert');
+        toast.innerHTML = `
+            <span class="leading-snug">${escapeHtml(message)}</span>
+            <button type="button" class="shrink-0 opacity-70 hover:opacity-100 font-bold leading-none" aria-label="Đóng">&times;</button>
+        `;
+
+        const dismiss = () => {
+            toast.classList.add('opacity-0', 'translate-x-2');
+            setTimeout(() => toast.remove(), 250);
+        };
+
+        toast.querySelector('button').addEventListener('click', dismiss);
+        container.appendChild(toast);
+        setTimeout(dismiss, type === 'error' ? 6000 : 4000);
+    }
+
+    async function extractErrorMessage(response, fallbackMsg) {
+        try {
+            const data = await response.json();
+            if (data && (data.error || data.message)) {
+                return data.error || data.message;
+            }
+        } catch (_) {
+            // Bỏ qua nếu response không phải JSON
+        }
+        return fallbackMsg || `Có lỗi xảy ra (HTTP ${response.status}).`;
+    }
+
+    function adjustCounter(elementId, delta) {
+        const el = document.getElementById(elementId);
+        if (!el) return;
+        const current = parseInt(el.textContent, 10);
+        if (!Number.isNaN(current)) {
+            el.textContent = String(Math.max(0, current + delta));
+        }
+    }
+
+    function getStatusBadgeMarkup(status) {
+        switch (status) {
+            case 'READING':
+                return {
+                    classes: 'article-status-badge inline-flex items-center gap-1 text-xs font-medium text-blue-600',
+                    title: 'Đang đọc',
+                    html: '<span class="w-2 h-2 rounded-full bg-blue-500"></span>Đang đọc'
+                };
+            case 'ARCHIVED':
+                return {
+                    classes: 'article-status-badge inline-flex items-center gap-1 text-xs font-medium text-emerald-600',
+                    title: 'Đã đọc / Lưu trữ',
+                    html: '<span class="w-2 h-2 rounded-full bg-emerald-500"></span>Đã đọc'
+                };
+            default:
+                return {
+                    classes: 'article-status-badge inline-flex items-center gap-1 text-xs font-medium text-amber-600',
+                    title: 'Chưa đọc',
+                    html: '<span class="w-2 h-2 rounded-full bg-amber-400"></span>Chưa đọc'
+                };
+        }
+    }
+
+    function createArticleCardElement(article) {
+        const id = article.id;
+        const title = article.title || article.url || 'Bài viết mới';
+        const url = article.url || '';
+        const category = (article.category && article.category.trim()) ? article.category : 'Chưa phân loại';
+        const readingMinutes = article.readingTimeMinutes || 1;
+        const status = article.status || 'UNREAD';
+        const isFav = Boolean(article.isFavorite ?? article.favorite);
+        const badge = getStatusBadgeMarkup(status);
+
+        let bullets = Array.isArray(article.summaryBullets) ? article.summaryBullets : [];
+        if (bullets.length === 0 && typeof article.aiSummary === 'string' && article.aiSummary.trim()) {
+            bullets = article.aiSummary
+                .split('\n')
+                .map(line => line.trim().replace(/^[-•*]\s*/, ''))
+                .filter(Boolean)
+                .slice(0, 3);
+        }
+
+        const tags = Array.isArray(article.tags) ? article.tags : [];
+
+        const thumbnailHtml = isSafeHttpUrl(article.thumbnailUrl)
+            ? `<a href="${CTX}/read/${encodeURIComponent(id)}" class="block aspect-[16/9] bg-slate-100 overflow-hidden border-b border-slate-100">
+                   <img src="${escapeHtml(article.thumbnailUrl)}"
+                        alt="${escapeHtml(title)}"
+                        loading="lazy"
+                        onerror="this.parentElement.remove()"
+                        class="w-full h-full object-cover hover:scale-105 transition duration-300" />
+               </a>`
+            : '';
+
+        const summaryHtml = bullets.length > 0
+            ? `<ul class="space-y-1.5 text-sm text-slate-600 leading-relaxed">
+                   ${bullets.map(b => `
+                       <li class="flex items-start gap-2">
+                           <span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0"></span>
+                           <span class="line-clamp-2">${escapeHtml(b)}</span>
+                       </li>
+                   `).join('')}
+               </ul>`
+            : '';
+
+        const tagsHtml = tags.length > 0
+            ? `<div class="flex flex-wrap gap-1.5 pt-1">
+                   ${tags.map(t => {
+                const tagName = typeof t === 'string' ? t : (t.name || '');
+                if (!tagName) return '';
+                return `<a href="${CTX}/?tag=${encodeURIComponent(tagName)}"
+                                  class="px-2 py-0.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 rounded-full transition">
+                                   #${escapeHtml(tagName)}
+                               </a>`;
+            }).join('')}
+               </div>`
+            : '';
+
+        const card = document.createElement('article');
+        card.setAttribute('data-article-id', id);
+        card.setAttribute('data-status', status);
+        card.className = 'article-card bg-white rounded-xl border border-blue-200 overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md hover:border-slate-300 transition';
+
+        card.innerHTML = `
+            <div>
+                ${thumbnailHtml}
+                <div class="p-5 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-md bg-blue-50 text-blue-700 border border-blue-100 truncate max-w-[55%]">
+                            ${escapeHtml(category)}
+                        </span>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="text-[11px] text-slate-400" title="Thời gian đọc ước tính">${escapeHtml(readingMinutes)} phút</span>
+                            <span class="${badge.classes}" title="${badge.title}">${badge.html}</span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h2 class="text-base font-semibold text-slate-900 leading-snug line-clamp-2 hover:text-blue-600 transition">
+                            <a href="${CTX}/read/${encodeURIComponent(id)}">${escapeHtml(title)}</a>
+                        </h2>
+                        <p class="mt-1 text-xs text-slate-400 truncate">${escapeHtml(url)}</p>
+                    </div>
+
+                    ${summaryHtml}
+                    ${tagsHtml}
+                </div>
+            </div>
+
+            <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
+                <a href="${CTX}/read/${encodeURIComponent(id)}"
+                   class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition">
+                    Đọc ngay &rarr;
+                </a>
+
+                <div class="flex items-center gap-1">
+                    <button type="button"
+                            data-favorite-id="${escapeHtml(id)}"
+                            data-is-favorite="${isFav ? 'true' : 'false'}"
+                            title="${isFav ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}"
+                            class="favorite-article-btn p-1.5 rounded-lg transition ${isFav ? 'text-rose-500 bg-rose-50 hover:bg-rose-100' : 'text-slate-400 hover:text-rose-500 hover:bg-rose-50'}">
+                        <svg class="w-4 h-4" fill="${isFav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                        </svg>
+                    </button>
+
+                    <button type="button"
+                            data-status-id="${escapeHtml(id)}"
+                            data-current-status="${escapeHtml(status)}"
+                            title="${status === 'ARCHIVED' ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'}"
+                            class="status-article-btn p-1.5 rounded-lg transition ${status === 'ARCHIVED' ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </button>
+
+                    <button type="button"
+                            data-delete-id="${escapeHtml(id)}"
+                            title="Xóa bài viết"
+                            class="delete-article-btn p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        `;
+
+        return card;
+    }
+
+    function prependArticleToGrid(article) {
+        const grid = document.getElementById('articleGrid');
+        if (!grid) return;
+
+        const emptyState = document.getElementById('emptyState');
+        if (emptyState) emptyState.remove();
+
+        const skeleton = document.getElementById('skeletonCard');
+        const newCard = createArticleCardElement(article);
+
+        if (skeleton && skeleton.parentNode === grid) {
+            skeleton.insertAdjacentElement('afterend', newCard);
+        } else {
+            grid.prepend(newCard);
+        }
+
+        adjustCounter('visibleTotalCount', 1);
+        adjustCounter('statTotalCount', 1);
+        adjustCounter('statUnreadCount', 1);
+    }
+
+    function renderEmptyStateIfNeeded() {
+        const grid = document.getElementById('articleGrid');
+        if (!grid) return;
+        if (grid.querySelectorAll('.article-card').length > 0) return;
+
+        const empty = document.createElement('div');
+        empty.id = 'emptyState';
+        empty.className = 'col-span-full bg-white border border-dashed border-slate-300 rounded-xl p-10 text-center';
+        empty.innerHTML = `
+            <h3 class="text-base font-semibold text-slate-900">Chưa có bài viết nào</h3>
+            <p class="mt-1 text-sm text-slate-500 max-w-md mx-auto">
+                Dán đường dẫn một bài blog vào thanh phía trên hoặc dùng nút <strong>Dán tay</strong> cho bài viết Facebook để lưu và tóm tắt bằng Gemini AI.
+            </p>
+        `;
+        grid.appendChild(empty);
+    }
+
+    // ==================== MANUAL PASTE MODAL ====================
+
+    const modal = document.getElementById('manualPasteModal');
+    const openManualBtn = document.getElementById('openManualModalBtn');
+    const closeManualBtn = document.getElementById('closeManualModalBtn');
+    const cancelManualBtn = document.getElementById('cancelManualModalBtn');
+    const topUrlInput = document.getElementById('articleUrlInput');
+    const manualUrlInput = document.getElementById('manualUrlInput');
+    const manualTitleInput = document.getElementById('manualTitleInput');
+    const manualContentInput = document.getElementById('manualContentInput');
+
+    function openManualModal(prefillUrl) {
+        if (!modal) return;
+
+        const candidateUrl = (typeof prefillUrl === 'string' && prefillUrl.trim())
+            ? prefillUrl.trim()
+            : (topUrlInput ? topUrlInput.value.trim() : '');
+
+        if (candidateUrl && manualUrlInput) {
+            manualUrlInput.value = candidateUrl;
+        }
+
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        if (manualUrlInput && manualUrlInput.value.trim()) {
+            manualContentInput?.focus();
+        } else {
+            manualUrlInput?.focus();
+        }
+    }
+
+    function closeManualModal() {
+        if (!modal) return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+
+    window.openManualPasteModal = openManualModal;
+
+    openManualBtn?.addEventListener('click', () => openManualModal());
+    closeManualBtn?.addEventListener('click', closeManualModal);
+    cancelManualBtn?.addEventListener('click', closeManualModal);
+
+    modal?.addEventListener('click', (e) => {
+        if (e.target === modal) closeManualModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modal && !modal.classList.contains('hidden')) {
+            closeManualModal();
+        }
+    });
+
+    // ==================== SAVE ARTICLE: AUTO URL (POST /api/articles/save) ====================
+
+    const ingestForm = document.getElementById('ingestForm');
+    const ingestSubmitBtn = document.getElementById('ingestSubmitBtn');
+    const ingestSpinner = document.getElementById('ingestSpinner');
+    const ingestBtnText = document.getElementById('ingestBtnText');
+    const skeletonCard = document.getElementById('skeletonCard');
+
+    ingestForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const url = topUrlInput ? topUrlInput.value.trim() : '';
+        if (!url) {
+            showToast('Vui lòng nhập đường dẫn bài viết.', 'warning');
+            return;
+        }
+
+        if (ingestSubmitBtn) ingestSubmitBtn.disabled = true;
+        ingestSpinner?.classList.remove('hidden');
+        if (ingestBtnText) ingestBtnText.textContent = 'Đang tóm tắt AI...';
+        skeletonCard?.classList.remove('hidden');
+
+        try {
+            const response = await fetch(`${CTX}/api/articles/save`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ url })
+            });
+
+            if (!response.ok) {
+                const errMsg = await extractErrorMessage(response, 'Không thể lưu bài viết từ đường dẫn này.');
+                showToast(errMsg, 'error');
+
+                // Nếu lỗi chặn Facebook hoặc trang chặn bot -> tự mở modal Dán tay điền sẵn URL
+                if (/facebook|chặn trích xuất|dán văn bản thủ công/i.test(errMsg)) {
+                    openManualModal(url);
+                }
+                return;
+            }
+
+            const savedArticle = await response.json();
+            prependArticleToGrid(savedArticle);
+            if (topUrlInput) topUrlInput.value = '';
+            showToast('Đã lưu bài viết và tóm tắt bằng Gemini AI!', 'success');
+        } catch (err) {
+            showToast('Lỗi kết nối tới máy chủ. Vui lòng thử lại.', 'error');
+        } finally {
+            skeletonCard?.classList.add('hidden');
+            if (ingestSubmitBtn) ingestSubmitBtn.disabled = false;
+            ingestSpinner?.classList.add('hidden');
+            if (ingestBtnText) ingestBtnText.textContent = '+ Lưu & Tóm tắt AI';
+        }
+    });
+
+    // ==================== SAVE ARTICLE: MANUAL PASTE (POST /api/articles/save) ====================
+
+    const manualIngestForm = document.getElementById('manualIngestForm');
+    const manualSubmitBtn = document.getElementById('manualSubmitBtn');
+    const manualSpinner = document.getElementById('manualSpinner');
+    const manualBtnText = document.getElementById('manualBtnText');
+
+    manualIngestForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const url = manualUrlInput ? manualUrlInput.value.trim() : '';
+        const title = manualTitleInput ? manualTitleInput.value.trim() : '';
+        const rawContent = manualContentInput ? manualContentInput.value.trim() : '';
+
+        if (!url || !rawContent) {
+            showToast('Vui lòng nhập đầy đủ đường dẫn bài gốc và nội dung bài viết.', 'warning');
+            return;
+        }
+
+        if (manualSubmitBtn) manualSubmitBtn.disabled = true;
+        manualSpinner?.classList.remove('hidden');
+        if (manualBtnText) manualBtnText.textContent = 'Đang tóm tắt AI...';
+        skeletonCard?.classList.remove('hidden');
+
+        try {
+            const response = await fetch(`${CTX}/api/articles/save`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ url, title, rawContent })
+            });
+
+            if (!response.ok) {
+                const errMsg = await extractErrorMessage(response, 'Không thể lưu nội dung thủ công.');
+                showToast(errMsg, 'error');
+                return;
+            }
+
+            const savedArticle = await response.json();
+            prependArticleToGrid(savedArticle);
+            manualIngestForm.reset();
+            if (topUrlInput && topUrlInput.value.trim() === url) {
+                topUrlInput.value = '';
+            }
+            closeManualModal();
+            showToast('Đã lưu bài dán tay và tóm tắt bằng Gemini AI!', 'success');
+        } catch (err) {
+            showToast('Lỗi kết nối tới máy chủ. Vui lòng thử lại.', 'error');
+        } finally {
+            skeletonCard?.classList.add('hidden');
+            if (manualSubmitBtn) manualSubmitBtn.disabled = false;
+            manualSpinner?.classList.add('hidden');
+            if (manualBtnText) manualBtnText.textContent = 'Lưu & Tóm tắt AI';
+        }
+    });
+
+    // ==================== QUICK ACTIONS ON CARDS (EVENT DELEGATION) ====================
+
+    const articleGrid = document.getElementById('articleGrid');
+
+    articleGrid?.addEventListener('click', async (e) => {
+        // 1. Toggle Yêu thích (PATCH /api/articles/{id}/favorite)
+        const favBtn = e.target.closest('.favorite-article-btn');
+        if (favBtn) {
+            const id = favBtn.dataset.favoriteId;
+            if (!id) return;
+
+            favBtn.disabled = true;
+            try {
+                const res = await fetch(`${CTX}/api/articles/${encodeURIComponent(id)}/favorite`, {
+                    method: 'PATCH',
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể cập nhật yêu thích.'), 'error');
+                    return;
+                }
+                const data = await res.json();
+                const isFav = Boolean(data.isFavorite);
+                favBtn.dataset.isFavorite = String(isFav);
+                favBtn.title = isFav ? 'Bỏ yêu thích' : 'Thêm vào yêu thích';
+                favBtn.className = `favorite-article-btn p-1.5 rounded-lg transition ${
+                    isFav
+                        ? 'text-rose-500 bg-rose-50 hover:bg-rose-100'
+                        : 'text-slate-400 hover:text-rose-500 hover:bg-rose-50'
+                }`;
+                const svg = favBtn.querySelector('svg');
+                if (svg) svg.setAttribute('fill', isFav ? 'currentColor' : 'none');
+                showToast(isFav ? 'Đã thêm vào Yêu thích.' : 'Đã bỏ khỏi Yêu thích.', 'info');
+            } catch (_) {
+                showToast('Lỗi kết nối khi cập nhật yêu thích.', 'error');
+            } finally {
+                favBtn.disabled = false;
+            }
+            return;
+        }
+
+        // 2. Đánh dấu đã đọc / chưa đọc (PATCH /api/articles/{id}/status)
+        const statusBtn = e.target.closest('.status-article-btn');
+        if (statusBtn) {
+            const id = statusBtn.dataset.statusId;
+            if (!id) return;
+
+            const oldStatus = statusBtn.dataset.currentStatus || 'UNREAD';
+            const nextStatus = oldStatus === 'ARCHIVED' ? 'UNREAD' : 'ARCHIVED';
+
+            statusBtn.disabled = true;
+            try {
+                const res = await fetch(`${CTX}/api/articles/${encodeURIComponent(id)}/status`, {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ status: nextStatus })
+                });
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể đổi trạng thái bài viết.'), 'error');
+                    return;
+                }
+
+                statusBtn.dataset.currentStatus = nextStatus;
+                statusBtn.title = nextStatus === 'ARCHIVED' ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc';
+                statusBtn.className = `status-article-btn p-1.5 rounded-lg transition ${
+                    nextStatus === 'ARCHIVED'
+                        ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100'
+                        : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'
+                }`;
+
+                const card = statusBtn.closest('.article-card');
+                if (card) {
+                    card.dataset.status = nextStatus;
+                    const badgeEl = card.querySelector('.article-status-badge');
+                    if (badgeEl) {
+                        const badge = getStatusBadgeMarkup(nextStatus);
+                        badgeEl.className = badge.classes;
+                        badgeEl.title = badge.title;
+                        badgeEl.innerHTML = badge.html;
+                    }
+                }
+
+                // Cập nhật số đếm sidebar
+                const statusCounterMap = {
+                    UNREAD: 'statUnreadCount',
+                    READING: 'statReadingCount',
+                    ARCHIVED: 'statArchivedCount'
+                };
+                if (statusCounterMap[oldStatus]) adjustCounter(statusCounterMap[oldStatus], -1);
+                if (statusCounterMap[nextStatus]) adjustCounter(statusCounterMap[nextStatus], 1);
+
+                showToast(
+                    nextStatus === 'ARCHIVED' ? 'Đã đánh dấu bài viết là Đã đọc.' : 'Đã chuyển lại thành Chưa đọc.',
+                    'success'
+                );
+            } catch (_) {
+                showToast('Lỗi kết nối khi cập nhật trạng thái.', 'error');
+            } finally {
+                statusBtn.disabled = false;
+            }
+            return;
+        }
+
+        // 3. Xóa bài viết (DELETE /api/articles/{id})
+        const deleteBtn = e.target.closest('.delete-article-btn');
+        if (deleteBtn) {
+            const id = deleteBtn.dataset.deleteId;
+            if (!id) return;
+
+            if (!window.confirm('Bạn có chắc muốn xóa bài viết này khỏi kho lưu trữ?')) {
+                return;
+            }
+
+            deleteBtn.disabled = true;
+            try {
+                const res = await fetch(`${CTX}/api/articles/${encodeURIComponent(id)}`, {
+                    method: 'DELETE',
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể xóa bài viết.'), 'error');
+                    deleteBtn.disabled = false;
+                    return;
+                }
+
+                const card = deleteBtn.closest('.article-card');
+                const cardStatus = card?.dataset.status;
+                if (card) {
+                    card.classList.add('opacity-0', 'scale-95');
+                    setTimeout(() => {
+                        card.remove();
+                        renderEmptyStateIfNeeded();
+                    }, 200);
+                }
+
+                adjustCounter('visibleTotalCount', -1);
+                adjustCounter('statTotalCount', -1);
+                if (cardStatus === 'UNREAD') adjustCounter('statUnreadCount', -1);
+                if (cardStatus === 'READING') adjustCounter('statReadingCount', -1);
+                if (cardStatus === 'ARCHIVED') adjustCounter('statArchivedCount', -1);
+
+                showToast('Đã xóa bài viết.', 'success');
+            } catch (_) {
+                showToast('Lỗi kết nối khi xóa bài viết.', 'error');
+                deleteBtn.disabled = false;
+            }
+        }
+    });
+
+    // ==================== FLOATING CHATBOT TOGGLE (CƠ BẢN) ====================
+
+    const chatToggleBtn = document.getElementById('chatbotToggleBtn');
+    const chatCloseBtn = document.getElementById('chatbotCloseBtn');
+    const chatPanel = document.getElementById('chatbotPanel');
+    const chatInput = document.getElementById('chatInput');
+
+    function toggleChat(forceOpen) {
+        if (!chatPanel) return;
+        const shouldOpen = typeof forceOpen === 'boolean'
+            ? forceOpen
+            : chatPanel.classList.contains('hidden');
+        chatPanel.classList.toggle('hidden', !shouldOpen);
+        chatPanel.classList.toggle('flex', shouldOpen);
+        if (shouldOpen && chatInput) chatInput.focus();
+    }
+
+    chatToggleBtn?.addEventListener('click', () => toggleChat());
+    chatCloseBtn?.addEventListener('click', () => toggleChat(false));
+})();

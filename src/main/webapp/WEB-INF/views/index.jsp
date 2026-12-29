@@ -32,20 +32,12 @@
 
                 <!-- Navigation Actions -->
                 <div class="flex items-center gap-2 order-2 lg:order-3 shrink-0">
-                    <a href="${ctx}/digests/generate"
-                       id="generateDigestBtn"
+                    <a href="${ctx}/digests"
                        class="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
                         <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" />
                         </svg>
                         <span class="hidden sm:inline">Bản tin tuần</span>
-                    </a>
-                    <a href="${ctx}/digests"
-                       class="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span class="hidden sm:inline">Lịch sử</span>
                     </a>
                 </div>
 
@@ -85,9 +77,13 @@
         </div>
     </header>
 
-    <!-- ==================== ALERT BANNER ==================== -->
+    <!-- ==================== FLOATING TOAST CONTAINER ==================== -->
+    <div id="toastContainer"
+         class="fixed top-20 right-4 z-50 flex flex-col gap-2 w-[calc(100vw-2rem)] max-w-sm pointer-events-none"
+         aria-live="polite"></div>
+
+    <!-- ==================== SERVER ALERT BANNER ==================== -->
     <div class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 space-y-2">
-        <!-- Server-side Error Banner (từ redirect ?error=... hoặc Model) -->
         <c:set var="errorMsg" value="${not empty param.error ? param.error : error}" />
         <c:if test="${not empty errorMsg}">
             <div class="alert-banner flex items-center justify-between gap-3 px-4 py-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg" role="alert">
@@ -104,7 +100,6 @@
             </div>
         </c:if>
 
-        <!-- Server-side Success Banner -->
         <c:set var="successMsg" value="${not empty param.success ? param.success : success}" />
         <c:if test="${not empty successMsg}">
             <div class="alert-banner flex items-center justify-between gap-3 px-4 py-3 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg" role="status">
@@ -120,23 +115,18 @@
                 </button>
             </div>
         </c:if>
-
-        <!-- Client-side AJAX Alert Container -->
-        <div id="ajaxAlert" class="hidden items-center justify-between gap-3 px-4 py-3 text-sm rounded-lg border" role="alert">
-            <span id="ajaxAlertText"></span>
-            <button type="button" onclick="document.getElementById('ajaxAlert').classList.add('hidden')"
-                    class="p-1 rounded opacity-75 hover:opacity-100 transition" aria-label="Đóng thông báo">
-                &times;
-            </button>
-        </div>
     </div>
 
     <!-- ==================== MOBILE QUICK FILTER CHIPS (< 1024px) ==================== -->
     <div class="lg:hidden max-w-7xl w-full mx-auto px-4 sm:px-6 pt-3">
         <div class="flex items-center gap-2 overflow-x-auto pb-2">
             <a href="${ctx}/"
-               class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${empty param.status and empty param.category and empty param.tag ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
+               class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${empty param.status and empty param.category and empty param.tag and param.favorite != 'true' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
                 Tất cả
+            </a>
+            <a href="${ctx}/?favorite=true"
+               class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${param.favorite == 'true' ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
+                Yêu thích
             </a>
             <a href="${ctx}/?status=UNREAD"
                class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${param.status == 'UNREAD' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
@@ -148,7 +138,7 @@
             </a>
             <a href="${ctx}/?status=ARCHIVED"
                class="px-3 py-1.5 text-xs font-medium rounded-full border shrink-0 transition ${param.status == 'ARCHIVED' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">
-                Lưu trữ
+                Đã đọc
             </a>
             <c:forEach items="${categories}" var="cat">
                 <c:url var="catUrl" value="/">
@@ -171,15 +161,11 @@
 
                 <!-- Keyword Search -->
                 <form action="${ctx}/" method="get" class="space-y-2">
-                    <c:if test="${not empty param.status}">
-                        <input type="hidden" name="status" value="<c:out value='${param.status}'/>" />
-                    </c:if>
-                    <c:if test="${not empty param.category}">
-                        <input type="hidden" name="category" value="<c:out value='${param.category}'/>" />
-                    </c:if>
-                    <c:if test="${not empty param.tag}">
-                        <input type="hidden" name="tag" value="<c:out value='${param.tag}'/>" />
-                    </c:if>
+                    <c:if test="${not empty param.status}"><input type="hidden" name="status" value="<c:out value='${param.status}'/>" /></c:if>
+                    <c:if test="${not empty param.category}"><input type="hidden" name="category" value="<c:out value='${param.category}'/>" /></c:if>
+                    <c:if test="${not empty param.tag}"><input type="hidden" name="tag" value="<c:out value='${param.tag}'/>" /></c:if>
+                    <c:if test="${param.favorite == 'true'}"><input type="hidden" name="favorite" value="true" /></c:if>
+                    <c:if test="${not empty param.sort}"><input type="hidden" name="sort" value="<c:out value='${param.sort}'/>" /></c:if>
                     <div class="relative">
                         <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -194,7 +180,7 @@
                     </div>
                 </form>
 
-                <!-- Status Filter (khớp enum ArticleStatus: UNREAD, READING, ARCHIVED) -->
+                <!-- Status & Favorite Filter -->
                 <div>
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Trạng thái</h2>
                     <ul class="space-y-1 text-sm">
@@ -203,13 +189,30 @@
                                 <c:if test="${not empty param.q}"><c:param name="q" value="${param.q}" /></c:if>
                                 <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
                                 <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
+                                <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
                             </c:url>
                             <a href="${allStatusUrl}"
-                               class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${empty param.status ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
+                               class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${empty param.status and param.favorite != 'true' ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
                                 <span>Tất cả</span>
-                                <c:if test="${not empty totalCount}">
-                                    <span class="text-xs text-slate-400">${totalCount}</span>
-                                </c:if>
+                                <span id="statTotalCount" class="text-xs text-slate-400">${not empty totalCount ? totalCount : 0}</span>
+                            </a>
+                        </li>
+                        <li>
+                            <c:url var="favoriteFilterUrl" value="/">
+                                <c:param name="favorite" value="true" />
+                                <c:if test="${not empty param.q}"><c:param name="q" value="${param.q}" /></c:if>
+                                <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
+                                <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
+                                <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
+                            </c:url>
+                            <a href="${favoriteFilterUrl}"
+                               class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${param.favorite == 'true' ? 'bg-rose-50 text-rose-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <svg class="w-3.5 h-3.5 text-rose-500" fill="${param.favorite == 'true' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                                    </svg>
+                                    Yêu thích
+                                </span>
                             </a>
                         </li>
                         <li>
@@ -218,13 +221,12 @@
                                 <c:if test="${not empty param.q}"><c:param name="q" value="${param.q}" /></c:if>
                                 <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
                                 <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
+                                <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
                             </c:url>
                             <a href="${unreadStatusUrl}"
                                class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${param.status == 'UNREAD' ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
                                 <span>Chưa đọc</span>
-                                <c:if test="${not empty unreadCount}">
-                                    <span class="text-xs text-slate-400">${unreadCount}</span>
-                                </c:if>
+                                <span id="statUnreadCount" class="text-xs text-slate-400">${not empty unreadCount ? unreadCount : 0}</span>
                             </a>
                         </li>
                         <li>
@@ -233,13 +235,12 @@
                                 <c:if test="${not empty param.q}"><c:param name="q" value="${param.q}" /></c:if>
                                 <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
                                 <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
+                                <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
                             </c:url>
                             <a href="${readingStatusUrl}"
                                class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${param.status == 'READING' ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
                                 <span>Đang đọc</span>
-                                <c:if test="${not empty readingCount}">
-                                    <span class="text-xs text-slate-400">${readingCount}</span>
-                                </c:if>
+                                <span id="statReadingCount" class="text-xs text-slate-400">${not empty readingCount ? readingCount : 0}</span>
                             </a>
                         </li>
                         <li>
@@ -248,13 +249,12 @@
                                 <c:if test="${not empty param.q}"><c:param name="q" value="${param.q}" /></c:if>
                                 <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
                                 <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
+                                <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
                             </c:url>
                             <a href="${archivedStatusUrl}"
                                class="flex items-center justify-between px-2.5 py-1.5 rounded-lg transition ${param.status == 'ARCHIVED' ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-50'}">
-                                <span>Lưu trữ</span>
-                                <c:if test="${not empty archivedCount}">
-                                    <span class="text-xs text-slate-400">${archivedCount}</span>
-                                </c:if>
+                                <span>Đã đọc / Lưu trữ</span>
+                                <span id="statArchivedCount" class="text-xs text-slate-400">${not empty archivedCount ? archivedCount : 0}</span>
                             </a>
                         </li>
                     </ul>
@@ -270,7 +270,9 @@
                                     <c:url var="catFilterUrl" value="/">
                                         <c:param name="category" value="${cat}" />
                                         <c:if test="${not empty param.status}"><c:param name="status" value="${param.status}" /></c:if>
+                                        <c:if test="${param.favorite == 'true'}"><c:param name="favorite" value="true" /></c:if>
                                         <c:if test="${not empty param.q}"><c:param name="q" value="${param.q}" /></c:if>
+                                        <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
                                     </c:url>
                                     <li>
                                         <a href="${catFilterUrl}"
@@ -299,6 +301,8 @@
                                     <c:url var="tagFilterUrl" value="/">
                                         <c:param name="tag" value="${tagName}" />
                                         <c:if test="${not empty param.status}"><c:param name="status" value="${param.status}" /></c:if>
+                                        <c:if test="${param.favorite == 'true'}"><c:param name="favorite" value="true" /></c:if>
+                                        <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
                                     </c:url>
                                     <a href="${tagFilterUrl}"
                                        class="px-2.5 py-1 text-xs font-medium rounded-full border transition ${param.tag == tagName ? 'bg-blue-600 text-white border-blue-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-300 hover:text-blue-600'}">
@@ -332,27 +336,16 @@
                 <div>
                     <h1 class="text-lg font-bold text-slate-900">
                         <c:choose>
-                            <c:when test="${not empty param.category}">
-                                Danh mục: <c:out value="${param.category}" />
-                            </c:when>
-                            <c:when test="${not empty param.tag}">
-                                Thẻ: #<c:out value="${param.tag}" />
-                            </c:when>
-                            <c:when test="${param.status == 'UNREAD'}">
-                                Bài viết chưa đọc
-                            </c:when>
-                            <c:when test="${param.status == 'READING'}">
-                                Bài viết đang đọc
-                            </c:when>
-                            <c:when test="${param.status == 'ARCHIVED'}">
-                                Bài viết đã lưu trữ
-                            </c:when>
-                            <c:otherwise>
-                                Tất cả bài viết
-                            </c:otherwise>
+                            <c:when test="${param.favorite == 'true'}">Bài viết yêu thích</c:when>
+                            <c:when test="${not empty param.category}">Danh mục: <c:out value="${param.category}" /></c:when>
+                            <c:when test="${not empty param.tag}">Thẻ: #<c:out value="${param.tag}" /></c:when>
+                            <c:when test="${param.status == 'UNREAD'}">Bài viết chưa đọc</c:when>
+                            <c:when test="${param.status == 'READING'}">Bài viết đang đọc</c:when>
+                            <c:when test="${param.status == 'ARCHIVED'}">Bài viết đã đọc / lưu trữ</c:when>
+                            <c:otherwise>Tất cả bài viết</c:otherwise>
                         </c:choose>
                         <span class="ml-1.5 text-sm font-normal text-slate-500">
-                            (<c:out value="${not empty totalElements ? totalElements : fn:length(articles)}" />)
+                            (<span id="visibleTotalCount"><c:out value="${not empty totalElements ? totalElements : fn:length(articles)}" /></span>)
                         </span>
                     </h1>
                 </div>
@@ -363,6 +356,8 @@
                     <c:if test="${not empty param.status}"><input type="hidden" name="status" value="<c:out value='${param.status}'/>" /></c:if>
                     <c:if test="${not empty param.category}"><input type="hidden" name="category" value="<c:out value='${param.category}'/>" /></c:if>
                     <c:if test="${not empty param.tag}"><input type="hidden" name="tag" value="<c:out value='${param.tag}'/>" /></c:if>
+                    <c:if test="${param.favorite == 'true'}"><input type="hidden" name="favorite" value="true" /></c:if>
+                    <c:if test="${not empty param.size}"><input type="hidden" name="size" value="<c:out value='${param.size}'/>" /></c:if>
 
                     <label for="sortSelect" class="text-xs text-slate-500 hidden sm:inline">Sắp xếp:</label>
                     <select id="sortSelect"
@@ -378,7 +373,7 @@
             <!-- Article Grid -->
             <div id="articleGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
 
-                <!-- Skeleton Loading Card (mặc định ẩn; bật lên bằng app.js khi đang gọi Gemini AI) -->
+                <!-- Skeleton Loading Card -->
                 <article id="skeletonCard"
                          class="hidden bg-white rounded-xl border border-dashed border-blue-300 p-5 flex flex-col justify-between gap-4">
                     <div class="space-y-3">
@@ -388,6 +383,7 @@
                                 Đang xử lý AI...
                             </span>
                         </div>
+                        <div class="h-32 w-full rounded-lg skeleton-shimmer"></div>
                         <div class="h-5 w-4/5 rounded skeleton-shimmer"></div>
                         <div class="h-3.5 w-2/5 rounded skeleton-shimmer"></div>
                         <div class="space-y-2 pt-2">
@@ -404,89 +400,136 @@
                     <c:when test="${not empty articles}">
                         <c:forEach items="${articles}" var="article">
                             <article data-article-id="${article.id}"
-                                     class="article-card bg-white rounded-xl border border-slate-200 p-5 flex flex-col justify-between gap-4 hover:shadow-md hover:border-slate-300 transition">
+                                     data-status="${article.status}"
+                                     class="article-card bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col justify-between hover:shadow-md hover:border-slate-300 transition">
 
-                                <div class="space-y-3">
-                                    <!-- Top Row: Category + ArticleStatus -->
-                                    <div class="flex items-center justify-between gap-2">
-                                        <span class="inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-md bg-blue-50 text-blue-700 border border-blue-100 truncate max-w-[65%]">
-                                            <c:out value="${not empty article.category ? article.category : 'Chưa phân loại'}" />
-                                        </span>
-
-                                        <c:choose>
-                                            <c:when test="${article.status == 'READING'}">
-                                                <span class="inline-flex items-center gap-1 text-xs font-medium text-blue-600 shrink-0" title="Đang đọc">
-                                                    <span class="w-2 h-2 rounded-full bg-blue-500"></span>
-                                                    Đang đọc
-                                                </span>
-                                            </c:when>
-                                            <c:when test="${article.status == 'ARCHIVED'}">
-                                                <span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 shrink-0" title="Đã lưu trữ">
-                                                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                                                    Lưu trữ
-                                                </span>
-                                            </c:when>
-                                            <c:otherwise>
-                                                <span class="inline-flex items-center gap-1 text-xs font-medium text-amber-600 shrink-0" title="Chưa đọc">
-                                                    <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-                                                    Chưa đọc
-                                                </span>
-                                            </c:otherwise>
-                                        </c:choose>
-                                    </div>
-
-                                    <!-- Title & Source URL -->
-                                    <div>
-                                        <h2 class="text-base font-semibold text-slate-900 leading-snug line-clamp-2 hover:text-blue-600 transition">
-                                            <a href="${ctx}/read/${article.id}">
-                                                <c:out value="${article.title}" />
-                                            </a>
-                                        </h2>
-                                        <p class="mt-1 text-xs text-slate-400 truncate">
-                                            <c:out value="${article.url}" />
-                                        </p>
-                                    </div>
-
-                                    <!-- AI Summary (gọi getSummaryBullets() trong Article.java: tự làm sạch bullet & giới hạn 3 ý) -->
-                                    <c:if test="${not empty article.summaryBullets}">
-                                        <ul class="space-y-1.5 text-sm text-slate-600 leading-relaxed">
-                                            <c:forEach items="${article.summaryBullets}" var="bullet">
-                                                <li class="flex items-start gap-2">
-                                                    <span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0"></span>
-                                                    <span class="line-clamp-2"><c:out value="${bullet}" /></span>
-                                                </li>
-                                            </c:forEach>
-                                        </ul>
+                                <div>
+                                    <!-- Thumbnail Image (ẩn tự động nếu không có hoặc ảnh lỗi) -->
+                                    <c:if test="${not empty article.thumbnailUrl}">
+                                        <a href="${ctx}/read/${article.id}" class="block aspect-[16/9] bg-slate-100 overflow-hidden border-b border-slate-100">
+                                            <img src="<c:out value='${article.thumbnailUrl}'/>"
+                                                 alt="<c:out value='${article.title}'/>"
+                                                 loading="lazy"
+                                                 onerror="this.parentElement.remove()"
+                                                 class="w-full h-full object-cover hover:scale-105 transition duration-300" />
+                                        </a>
                                     </c:if>
 
-                                    <!-- Tags Pills -->
-                                    <c:if test="${not empty article.tags}">
-                                        <div class="flex flex-wrap gap-1.5 pt-1">
-                                            <c:forEach items="${article.tags}" var="tag">
-                                                <c:url var="cardTagUrl" value="/">
-                                                    <c:param name="tag" value="${tag.name}" />
-                                                </c:url>
-                                                <a href="${cardTagUrl}"
-                                                   class="px-2 py-0.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 rounded-full transition">
-                                                    #<c:out value="${tag.name}" />
-                                                </a>
-                                            </c:forEach>
+                                    <div class="p-5 space-y-3">
+                                        <!-- Top Row: Category + Reading Time + Status -->
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="inline-flex items-center px-2.5 py-0.5 text-xs font-medium rounded-md bg-blue-50 text-blue-700 border border-blue-100 truncate max-w-[55%]">
+                                                <c:out value="${not empty article.category ? article.category : 'Chưa phân loại'}" />
+                                            </span>
+
+                                            <div class="flex items-center gap-2 shrink-0">
+                                                <span class="text-[11px] text-slate-400" title="Thời gian đọc ước tính">
+                                                    <c:out value="${not empty article.readingTimeMinutes ? article.readingTimeMinutes : 1}" /> phút
+                                                </span>
+                                                <c:choose>
+                                                    <c:when test="${article.status == 'READING'}">
+                                                        <span class="article-status-badge inline-flex items-center gap-1 text-xs font-medium text-blue-600" title="Đang đọc">
+                                                            <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                                                            Đang đọc
+                                                        </span>
+                                                    </c:when>
+                                                    <c:when test="${article.status == 'ARCHIVED'}">
+                                                        <span class="article-status-badge inline-flex items-center gap-1 text-xs font-medium text-emerald-600" title="Đã đọc / Lưu trữ">
+                                                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                                            Đã đọc
+                                                        </span>
+                                                    </c:when>
+                                                    <c:otherwise>
+                                                        <span class="article-status-badge inline-flex items-center gap-1 text-xs font-medium text-amber-600" title="Chưa đọc">
+                                                            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                                                            Chưa đọc
+                                                        </span>
+                                                    </c:otherwise>
+                                                </c:choose>
+                                            </div>
                                         </div>
-                                    </c:if>
+
+                                        <!-- Title & Source URL -->
+                                        <div>
+                                            <h2 class="text-base font-semibold text-slate-900 leading-snug line-clamp-2 hover:text-blue-600 transition">
+                                                <a href="${ctx}/read/${article.id}">
+                                                    <c:out value="${article.title}" />
+                                                </a>
+                                            </h2>
+                                            <p class="mt-1 text-xs text-slate-400 truncate">
+                                                <c:out value="${article.url}" />
+                                            </p>
+                                        </div>
+
+                                        <!-- AI Summary (3 gạch đầu dòng từ getSummaryBullets()) -->
+                                        <c:if test="${not empty article.summaryBullets}">
+                                            <ul class="space-y-1.5 text-sm text-slate-600 leading-relaxed">
+                                                <c:forEach items="${article.summaryBullets}" var="bullet">
+                                                    <li class="flex items-start gap-2">
+                                                        <span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0"></span>
+                                                        <span class="line-clamp-2"><c:out value="${bullet}" /></span>
+                                                    </li>
+                                                </c:forEach>
+                                            </ul>
+                                        </c:if>
+
+                                        <!-- Tags Pills -->
+                                        <c:if test="${not empty article.tags}">
+                                            <div class="flex flex-wrap gap-1.5 pt-1">
+                                                <c:forEach items="${article.tags}" var="tag">
+                                                    <c:url var="cardTagUrl" value="/">
+                                                        <c:param name="tag" value="${tag.name}" />
+                                                    </c:url>
+                                                    <a href="${cardTagUrl}"
+                                                       class="px-2 py-0.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 rounded-full transition">
+                                                        #<c:out value="${tag.name}" />
+                                                    </a>
+                                                </c:forEach>
+                                            </div>
+                                        </c:if>
+                                    </div>
                                 </div>
 
-                                <!-- Card Footer Actions -->
-                                <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                                <!-- Card Footer Quick Actions: Đọc, Yêu thích, Đánh dấu đã đọc, Xóa -->
+                                <div class="px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
                                     <a href="${ctx}/read/${article.id}"
                                        class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition">
                                         Đọc ngay &rarr;
                                     </a>
 
-                                    <button type="button"
-                                            data-delete-id="${article.id}"
-                                            class="delete-article-btn px-2.5 py-1.5 text-xs font-medium text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition">
-                                        Xóa
-                                    </button>
+                                    <div class="flex items-center gap-1">
+                                        <!-- Toggle Yêu thích -->
+                                        <button type="button"
+                                                data-favorite-id="${article.id}"
+                                                data-is-favorite="${article.isFavorite ? 'true' : 'false'}"
+                                                title="${article.isFavorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'}"
+                                                class="favorite-article-btn p-1.5 rounded-lg transition ${article.isFavorite ? 'text-rose-500 bg-rose-50 hover:bg-rose-100' : 'text-slate-400 hover:text-rose-500 hover:bg-rose-50'}">
+                                            <svg class="w-4 h-4" fill="${article.isFavorite ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                                            </svg>
+                                        </button>
+
+                                        <!-- Đánh dấu đã đọc (ARCHIVED <-> UNREAD) -->
+                                        <button type="button"
+                                                data-status-id="${article.id}"
+                                                data-current-status="${article.status}"
+                                                title="${article.status == 'ARCHIVED' ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã đọc'}"
+                                                class="status-article-btn p-1.5 rounded-lg transition ${article.status == 'ARCHIVED' ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100' : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'}">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                            </svg>
+                                        </button>
+
+                                        <!-- Xóa bài viết -->
+                                        <button type="button"
+                                                data-delete-id="${article.id}"
+                                                title="Xóa bài viết"
+                                                class="delete-article-btn p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                            </svg>
+                                        </button>
+                                    </div>
                                 </div>
 
                             </article>
@@ -504,14 +547,14 @@
                             </div>
                             <h3 class="text-base font-semibold text-slate-900">Chưa có bài viết nào</h3>
                             <p class="mt-1 text-sm text-slate-500 max-w-md mx-auto">
-                                Dán đường dẫn một bài blog hoặc tin tức vào thanh phía trên để lưu vào kho tri thức và tự động tóm tắt bằng Gemini AI.
+                                Dán đường dẫn một bài blog vào thanh phía trên hoặc dùng nút <strong>Dán tay</strong> cho bài viết Facebook để lưu và tóm tắt bằng Gemini AI.
                             </p>
                         </div>
                     </c:otherwise>
                 </c:choose>
             </div>
 
-            <!-- Pagination -->
+            <!-- Pagination (giữ nguyên q, status, category, tag, favorite, sort, size) -->
             <c:if test="${not empty totalPages and totalPages > 1}">
                 <nav class="mt-8 flex items-center justify-center gap-2" aria-label="Phân trang">
                     <c:set var="currPage" value="${not empty currentPage ? currentPage : 0}" />
@@ -522,7 +565,9 @@
                         <c:if test="${not empty param.status}"><c:param name="status" value="${param.status}" /></c:if>
                         <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
                         <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
+                        <c:if test="${param.favorite == 'true'}"><c:param name="favorite" value="true" /></c:if>
                         <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
+                        <c:if test="${not empty param.size}"><c:param name="size" value="${param.size}" /></c:if>
                     </c:url>
 
                     <a href="${currPage > 0 ? prevPageUrl : '#'}"
@@ -540,7 +585,9 @@
                         <c:if test="${not empty param.status}"><c:param name="status" value="${param.status}" /></c:if>
                         <c:if test="${not empty param.category}"><c:param name="category" value="${param.category}" /></c:if>
                         <c:if test="${not empty param.tag}"><c:param name="tag" value="${param.tag}" /></c:if>
+                        <c:if test="${param.favorite == 'true'}"><c:param name="favorite" value="true" /></c:if>
                         <c:if test="${not empty param.sort}"><c:param name="sort" value="${param.sort}" /></c:if>
+                        <c:if test="${not empty param.size}"><c:param name="size" value="${param.size}" /></c:if>
                     </c:url>
 
                     <a href="${currPage + 1 < totalPages ? nextPageUrl : '#'}"
@@ -555,11 +602,8 @@
 
     <!-- ==================== FLOATING KNOWLEDGE CHATBOT ==================== -->
     <div class="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-3">
-
-        <!-- Expandable Chat Window -->
         <div id="chatbotPanel"
              class="hidden w-[calc(100vw-2.5rem)] sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden flex-col">
-            <!-- Chat Header -->
             <div class="px-4 py-3 bg-blue-600 text-white flex items-center justify-between">
                 <div class="flex items-center gap-2">
                     <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-white/20 text-xs font-bold">AI</span>
@@ -576,14 +620,12 @@
                 </button>
             </div>
 
-            <!-- Chat Messages -->
             <div id="chatMessages" class="h-80 overflow-y-auto p-4 space-y-3 bg-slate-50 text-sm">
                 <div class="bg-white border border-slate-200 text-slate-700 rounded-xl rounded-tl-sm px-3.5 py-2.5 shadow-sm">
                     Xin chào! Bạn muốn tìm bài viết nào trong kho lưu trữ? Hãy hỏi theo chủ đề hoặc ý tưởng bạn nhớ.
                 </div>
             </div>
 
-            <!-- Typing Indicator -->
             <div id="chatTypingIndicator" class="hidden px-4 py-2 bg-slate-50 border-t border-slate-100">
                 <div class="inline-flex items-center gap-2 text-xs text-slate-500">
                     <span class="typing-dots"><span></span><span></span><span></span></span>
@@ -591,7 +633,6 @@
                 </div>
             </div>
 
-            <!-- Chat Input -->
             <form id="chatForm" class="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
                 <input type="text"
                        id="chatInput"
@@ -606,7 +647,6 @@
             </form>
         </div>
 
-        <!-- Floating Trigger Button -->
         <button type="button"
                 id="chatbotToggleBtn"
                 class="inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-full shadow-lg hover:shadow-xl transition">
@@ -622,7 +662,6 @@
          aria-modal="true"
          aria-labelledby="manualModalTitle">
         <div class="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <!-- Header -->
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                 <div>
                     <h2 id="manualModalTitle" class="text-base font-bold text-slate-900">
@@ -640,7 +679,6 @@
                 </button>
             </div>
 
-            <!-- Form -->
             <form id="manualIngestForm"
                   action="${ctx}/api/articles"
                   method="post"
@@ -702,93 +740,6 @@
     <!-- ==================== SCRIPTS ==================== -->
     <script>
         window.APP_CONTEXT_PATH = '${ctx}';
-
-        // Bật/tắt khung chat nổi cơ bản ngay cả trước khi nối app.js
-        (function () {
-            const toggleBtn = document.getElementById('chatbotToggleBtn');
-            const closeBtn = document.getElementById('chatbotCloseBtn');
-            const panel = document.getElementById('chatbotPanel');
-            const chatInput = document.getElementById('chatInput');
-
-            function toggleChat(forceOpen) {
-                const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
-                panel.classList.toggle('hidden', !shouldOpen);
-                panel.classList.toggle('flex', shouldOpen);
-                if (shouldOpen && chatInput) {
-                    chatInput.focus();
-                }
-            }
-
-            if (toggleBtn && panel) {
-                toggleBtn.addEventListener('click', () => toggleChat());
-            }
-            if (closeBtn && panel) {
-                closeBtn.addEventListener('click', () => toggleChat(false));
-            }
-        })();
-
-        // Bật/tắt modal Dán nội dung thủ công
-        (function () {
-            const modal = document.getElementById('manualPasteModal');
-            const openBtn = document.getElementById('openManualModalBtn');
-            const closeBtn = document.getElementById('closeManualModalBtn');
-            const cancelBtn = document.getElementById('cancelManualModalBtn');
-            const topUrlInput = document.getElementById('articleUrlInput');
-            const manualUrlInput = document.getElementById('manualUrlInput');
-            const manualContentInput = document.getElementById('manualContentInput');
-            const manualForm = document.getElementById('manualIngestForm');
-            const manualSubmitBtn = document.getElementById('manualSubmitBtn');
-            const manualSpinner = document.getElementById('manualSpinner');
-            const manualBtnText = document.getElementById('manualBtnText');
-
-            if (!modal) return;
-
-            function openManualModal(prefillUrl) {
-                const candidateUrl = (typeof prefillUrl === 'string' && prefillUrl.trim())
-                    ? prefillUrl.trim()
-                    : (topUrlInput ? topUrlInput.value.trim() : '');
-
-                if (candidateUrl && manualUrlInput) {
-                    manualUrlInput.value = candidateUrl;
-                }
-
-                modal.classList.remove('hidden');
-                modal.classList.add('flex');
-
-                if (manualUrlInput && manualUrlInput.value.trim()) {
-                    manualContentInput?.focus();
-                } else {
-                    manualUrlInput?.focus();
-                }
-            }
-
-            function closeManualModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
-            }
-
-            window.openManualPasteModal = openManualModal;
-
-            openBtn?.addEventListener('click', () => openManualModal());
-            closeBtn?.addEventListener('click', closeManualModal);
-            cancelBtn?.addEventListener('click', closeManualModal);
-
-            modal.addEventListener('click', (e) => {
-                if (e.target === modal) closeManualModal();
-            });
-
-            document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
-                    closeManualModal();
-                }
-            });
-
-            manualForm?.addEventListener('submit', () => {
-                if (manualSubmitBtn) manualSubmitBtn.disabled = true;
-                manualSpinner?.classList.remove('hidden');
-                if (manualBtnText) manualBtnText.textContent = 'Đang tóm tắt AI...';
-            });
-        })();
     </script>
     <script src="${ctx}/resources/js/app.js"></script>
 </body>

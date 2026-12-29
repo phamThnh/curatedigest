@@ -1,5 +1,6 @@
 package com.mt.curatedigist.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -13,6 +14,7 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class AiEnrichmentResult {
     private List<String> summary;
+    @JsonAlias("tags")
     private List<String> tag;
     private String category;
 }
