@@ -21,6 +21,23 @@
         return /^https?:\/\//i.test(trimmed);
     }
 
+    function readStorage(key, fallback = '') {
+        try {
+            const val = localStorage.getItem(key);
+            return val !== null ? val : fallback;
+        } catch (_) {
+            return fallback;
+        }
+    }
+
+    function writeStorage(key, value) {
+        try {
+            localStorage.setItem(key, String(value));
+        } catch (_) {
+            // Bỏ qua nếu trình duyệt chặn localStorage (VD: chế độ ẩn danh nghiêm ngặt)
+        }
+    }
+
     function showToast(message, type = 'info') {
         const container = document.getElementById('toastContainer');
         if (!container) return;
@@ -451,7 +468,7 @@
                     return;
                 }
                 const data = await res.json();
-                const isFav = Boolean(data.isFavorite);
+                const isFav = Boolean(data.isFavorite ?? data.favorite);
                 favBtn.dataset.isFavorite = String(isFav);
                 favBtn.title = isFav ? 'Bỏ yêu thích' : 'Thêm vào yêu thích';
                 favBtn.className = `favorite-article-btn p-1.5 rounded-lg transition ${
@@ -580,6 +597,314 @@
             }
         }
     });
+
+    // ==================== READER MODE & ON-DEMAND AI ASSISTANT ====================
+
+    const readerPage = document.getElementById('readerPage');
+    if (readerPage) {
+        const STORAGE_THEME_KEY = 'curatedigest_reader_theme';
+        const STORAGE_FONT_KEY = 'curatedigest_reader_font_size';
+
+        // 1. Điều chỉnh cỡ chữ (14px -> 26px, mặc định 18px)
+        const articleBody = document.getElementById('readerArticleBody');
+        const fontSizeLabel = document.getElementById('fontSizeLabel');
+        const fontDecreaseBtn = document.getElementById('fontDecreaseBtn');
+        const fontResetBtn = document.getElementById('fontResetBtn');
+        const fontIncreaseBtn = document.getElementById('fontIncreaseBtn');
+
+        const MIN_FONT = 14;
+        const MAX_FONT = 26;
+        const DEFAULT_FONT = 18;
+        let currentFontSize = parseInt(readStorage(STORAGE_FONT_KEY, DEFAULT_FONT), 10);
+        if (Number.isNaN(currentFontSize) || currentFontSize < MIN_FONT || currentFontSize > MAX_FONT) {
+            currentFontSize = DEFAULT_FONT;
+        }
+
+        function applyFontSize(size) {
+            currentFontSize = Math.min(MAX_FONT, Math.max(MIN_FONT, size));
+            if (articleBody) articleBody.style.fontSize = `${currentFontSize}px`;
+            if (fontSizeLabel) fontSizeLabel.textContent = `${currentFontSize}px`;
+            writeStorage(STORAGE_FONT_KEY, currentFontSize);
+        }
+
+        applyFontSize(currentFontSize);
+        fontDecreaseBtn?.addEventListener('click', () => applyFontSize(currentFontSize - 2));
+        fontIncreaseBtn?.addEventListener('click', () => applyFontSize(currentFontSize + 2));
+        fontResetBtn?.addEventListener('click', () => applyFontSize(DEFAULT_FONT));
+
+        // 2. Đổi chế độ nền Sáng / Sepia / Tối
+        const themeButtons = document.querySelectorAll('.reader-theme-btn');
+
+        function applyTheme(theme) {
+            const validTheme = (theme === 'sepia' || theme === 'dark') ? theme : 'light';
+            readerPage.setAttribute('data-reader-theme', validTheme);
+            themeButtons.forEach((btn) => {
+                btn.classList.toggle('is-active', btn.dataset.themeChoice === validTheme);
+            });
+            writeStorage(STORAGE_THEME_KEY, validTheme);
+        }
+
+        applyTheme(readStorage(STORAGE_THEME_KEY, 'light'));
+        themeButtons.forEach((btn) => {
+            btn.addEventListener('click', () => applyTheme(btn.dataset.themeChoice));
+        });
+
+        // 3. Thanh tiến độ đọc (Reading Progress Bar)
+        const progressBar = document.getElementById('readingProgressBar');
+        function updateReadingProgress() {
+            if (!progressBar) return;
+            const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+            if (docHeight <= 0) {
+                progressBar.style.width = '100%';
+                return;
+            }
+            const pct = Math.min(100, Math.max(0, (window.scrollY / docHeight) * 100));
+            progressBar.style.width = `${pct.toFixed(1)}%`;
+        }
+        window.addEventListener('scroll', updateReadingProgress, { passive: true });
+        window.addEventListener('resize', updateReadingProgress, { passive: true });
+        updateReadingProgress();
+
+        // 4. Nút Yêu thích nhanh trong Reader Mode
+        const readerFavBtn = document.getElementById('readerFavoriteBtn');
+        readerFavBtn?.addEventListener('click', async () => {
+            const id = readerFavBtn.dataset.articleId;
+            if (!id) return;
+
+            readerFavBtn.disabled = true;
+            try {
+                const res = await fetch(`${CTX}/api/articles/${encodeURIComponent(id)}/favorite`, {
+                    method: 'PATCH',
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể cập nhật yêu thích.'), 'error');
+                    return;
+                }
+                const data = await res.json();
+                const isFav = Boolean(data.isFavorite ?? data.favorite);
+                readerFavBtn.dataset.isFavorite = String(isFav);
+                readerFavBtn.title = isFav ? 'Bỏ yêu thích' : 'Thêm vào yêu thích';
+                readerFavBtn.classList.toggle('text-rose-500', isFav);
+                readerFavBtn.classList.toggle('border-rose-300', isFav);
+                const svg = readerFavBtn.querySelector('svg');
+                if (svg) svg.setAttribute('fill', isFav ? 'currentColor' : 'none');
+                showToast(isFav ? 'Đã thêm vào Yêu thích.' : 'Đã bỏ khỏi Yêu thích.', 'success');
+            } catch (_) {
+                showToast('Lỗi kết nối khi cập nhật yêu thích.', 'error');
+            } finally {
+                readerFavBtn.disabled = false;
+            }
+        });
+
+        // 5. Nút Đánh dấu đã đọc nhanh (ARCHIVED <-> READING)
+        const readerArchiveBtn = document.getElementById('readerArchiveBtn');
+        const readerArchiveBtnText = document.getElementById('readerArchiveBtnText');
+        readerArchiveBtn?.addEventListener('click', async () => {
+            const id = readerArchiveBtn.dataset.articleId;
+            if (!id) return;
+
+            const currentStatus = readerArchiveBtn.dataset.currentStatus || 'READING';
+            const nextStatus = currentStatus === 'ARCHIVED' ? 'READING' : 'ARCHIVED';
+
+            readerArchiveBtn.disabled = true;
+            try {
+                const res = await fetch(`${CTX}/api/articles/${encodeURIComponent(id)}/status`, {
+                    method: 'PATCH',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({ status: nextStatus })
+                });
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể cập nhật trạng thái bài viết.'), 'error');
+                    return;
+                }
+
+                const isArchived = nextStatus === 'ARCHIVED';
+                readerArchiveBtn.dataset.currentStatus = nextStatus;
+                readerArchiveBtn.classList.toggle('text-emerald-600', isArchived);
+                readerArchiveBtn.classList.toggle('border-emerald-400', isArchived);
+                if (readerArchiveBtnText) {
+                    readerArchiveBtnText.textContent = isArchived ? 'Đã đọc' : 'Đánh dấu đã đọc';
+                }
+                showToast(
+                    isArchived ? 'Đã đánh dấu hoàn thành bài viết.' : 'Đã chuyển lại sang Đang đọc.',
+                    'success'
+                );
+            } catch (_) {
+                showToast('Lỗi kết nối khi cập nhật trạng thái.', 'error');
+            } finally {
+                readerArchiveBtn.disabled = false;
+            }
+        });
+
+        // 6. Trợ lý đọc sâu On-demand (POST /api/articles/{id}/ai-assist + cache localStorage)
+        const aiBox = document.getElementById('aiDeepReadBox');
+        if (aiBox) {
+            const articleId = aiBox.dataset.articleId;
+            const modeButtons = aiBox.querySelectorAll('.ai-mode-btn');
+            const loadingEl = document.getElementById('aiDeepReadLoading');
+            const resultEl = document.getElementById('aiDeepReadResult');
+            const actionsEl = document.getElementById('aiDeepReadActions');
+            const regenBtn = document.getElementById('aiDeepReadRegenBtn');
+            const closeBtn = document.getElementById('aiDeepReadCloseBtn');
+
+            let activeMode = null;
+
+            function getCacheKey(mode) {
+                return `curatedigest_ai_assist_${articleId}_${mode}`;
+            }
+
+            // Render Markdown cơ bản an toàn (escapeHtml trước khi chuyển thẻ)
+            function formatAiMarkdown(rawText) {
+                const escaped = escapeHtml(rawText || '');
+                const lines = escaped.split(/\r?\n/);
+                const htmlParts = [];
+                let listType = null; // 'ul' | 'ol' | null
+
+                function closeListIfOpen() {
+                    if (listType) {
+                        htmlParts.push(`</${listType}>`);
+                        listType = null;
+                    }
+                }
+
+                function applyInlineFormatting(text) {
+                    return text
+                        .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold">$1</strong>')
+                        .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-blue-600/10 text-xs font-mono">$1</code>');
+                }
+
+                for (const rawLine of lines) {
+                    const line = rawLine.trim();
+                    if (!line) {
+                        closeListIfOpen();
+                        continue;
+                    }
+
+                    if (/^#{1,3}\s+/.test(line)) {
+                        closeListIfOpen();
+                        htmlParts.push(`<h3 class="font-bold text-base pt-1">${applyInlineFormatting(line.replace(/^#{1,3}\s+/, ''))}</h3>`);
+                    } else if (/^[-•*]\s+/.test(line)) {
+                        if (listType !== 'ul') {
+                            closeListIfOpen();
+                            htmlParts.push('<ul class="list-disc pl-5 space-y-1.5">');
+                            listType = 'ul';
+                        }
+                        htmlParts.push(`<li>${applyInlineFormatting(line.replace(/^[-•*]\s+/, ''))}</li>`);
+                    } else if (/^\d+\.\s+/.test(line)) {
+                        if (listType !== 'ol') {
+                            closeListIfOpen();
+                            htmlParts.push('<ol class="list-decimal pl-5 space-y-1.5">');
+                            listType = 'ol';
+                        }
+                        htmlParts.push(`<li>${applyInlineFormatting(line.replace(/^\d+\.\s+/, ''))}</li>`);
+                    } else {
+                        closeListIfOpen();
+                        htmlParts.push(`<p>${applyInlineFormatting(line)}</p>`);
+                    }
+                }
+
+                closeListIfOpen();
+                return htmlParts.join('');
+            }
+
+            function setActiveModeButton(mode) {
+                modeButtons.forEach((btn) => {
+                    btn.classList.toggle('is-active', btn.dataset.aiMode === mode);
+                });
+            }
+
+            function showResult(content) {
+                if (resultEl) {
+                    resultEl.innerHTML = formatAiMarkdown(content);
+                    resultEl.classList.remove('hidden');
+                }
+                actionsEl?.classList.remove('hidden');
+                actionsEl?.classList.add('flex');
+            }
+
+            function resetSelectionIfEmpty() {
+                if (resultEl?.classList.contains('hidden')) {
+                    activeMode = null;
+                    setActiveModeButton(null);
+                    actionsEl?.classList.add('hidden');
+                    actionsEl?.classList.remove('flex');
+                }
+            }
+
+            async function runDeepRead(mode, forceRefresh = false) {
+                if (!articleId || !mode) return;
+                activeMode = mode;
+                setActiveModeButton(mode);
+
+                // Đọc từ cache localStorage trước để chuyển tab tức thì và tiết kiệm quota Gemini
+                if (!forceRefresh) {
+                    const cached = readStorage(getCacheKey(mode), '');
+                    if (cached) {
+                        loadingEl?.classList.add('hidden');
+                        loadingEl?.classList.remove('flex');
+                        showResult(cached);
+                        return;
+                    }
+                }
+
+                modeButtons.forEach((b) => (b.disabled = true));
+                if (regenBtn) regenBtn.disabled = true;
+                resultEl?.classList.add('hidden');
+                loadingEl?.classList.remove('hidden');
+                loadingEl?.classList.add('flex');
+
+                try {
+                    const res = await fetch(`${CTX}/api/articles/${encodeURIComponent(articleId)}/ai-assist`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({ mode })
+                    });
+
+                    if (!res.ok) {
+                        showToast(await extractErrorMessage(res, 'Không thể gọi Trợ lý đọc sâu AI lúc này.'), 'error');
+                        resetSelectionIfEmpty();
+                        return;
+                    }
+
+                    const data = await res.json();
+                    const content = data.content || '';
+                    writeStorage(getCacheKey(mode), content);
+                    showResult(content);
+                } catch (_) {
+                    showToast('Lỗi kết nối khi gọi Trợ lý đọc sâu AI.', 'error');
+                    resetSelectionIfEmpty();
+                } finally {
+                    loadingEl?.classList.add('hidden');
+                    loadingEl?.classList.remove('flex');
+                    modeButtons.forEach((b) => (b.disabled = false));
+                    if (regenBtn) regenBtn.disabled = false;
+                }
+            }
+
+            modeButtons.forEach((btn) => {
+                btn.addEventListener('click', () => runDeepRead(btn.dataset.aiMode, false));
+            });
+
+            regenBtn?.addEventListener('click', () => {
+                if (activeMode) runDeepRead(activeMode, true);
+            });
+
+            closeBtn?.addEventListener('click', () => {
+                activeMode = null;
+                setActiveModeButton(null);
+                resultEl?.classList.add('hidden');
+                actionsEl?.classList.add('hidden');
+                actionsEl?.classList.remove('flex');
+            });
+        }
+    }
 
     // ==================== FLOATING CHATBOT TOGGLE (CƠ BẢN) ====================
 

@@ -11,6 +11,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.HashMap;
 import java.util.Map;
 
 @Controller
@@ -38,7 +39,7 @@ public class ArticleController {
         Page<Article> articlePage =articleService.getFilteredArticles(status,tag,favorite,category,q,sort,safePage,safeSize);
         // Nếu người dùng truyền ?page vượt quá tổng số trang
         // (vd: sau khi xóa bài cuối trang), lùi về trang cuối hợp lệ
-        if(articlePage.getTotalPages() > 0 && safePage > articlePage.getTotalPages()) {
+        if(articlePage.getTotalPages() > 0 && safePage >= articlePage.getTotalPages()) {
             safePage = articlePage.getTotalPages() - 1;
             articlePage =articleService.getFilteredArticles(status,tag,favorite,category,q,sort,safePage,safeSize);
         }
@@ -100,13 +101,29 @@ public class ArticleController {
         String title = payload.get("title");
         String rawContent = payload.get("rawContent");
 
-        Article saved = (rawContent != null && rawContent.isBlank())
+        Article saved = (rawContent != null && !rawContent.isBlank())
                 ? articleService.saveFromManualInput(url,title,rawContent)
                 : articleService.saveNewArticle(url);
 
         return ResponseEntity.status(HttpStatus.OK).body(saved);
     }
 
+    // Gọi articleService.assistDeepReading(id, mode) và trả về
+    // JSON {"mode", "content"} cho Trợ lý đọc sâu On-demand.
+    @PostMapping("/api/articles/{id}/ai-assist")
+    @ResponseBody
+    public ResponseEntity<Map<String,String>> assistDeepReading(@PathVariable Long id,
+                                                                @RequestBody Map<String, String> payload) {
+        if(id == null) throw new IllegalArgumentException("ID bài viết không hợp lệ");
+        Map<String, String> map = new HashMap<>();
+        String rawMode = payload != null ? payload.get("mode") : null;
+        String mode = (rawMode != null && !rawMode.isBlank()) ? rawMode.trim().toUpperCase() : "OUTLINE";
+
+        String content = articleService.assistDeepReading(id,mode);
+        map.put("mode",mode);
+        map.put("content",content);
+        return ResponseEntity.status(HttpStatus.OK).body(map);
+    }
     // Cập nhật trạng thái đọc.
     @PatchMapping("/api/articles/{id}/status")
     @ResponseBody

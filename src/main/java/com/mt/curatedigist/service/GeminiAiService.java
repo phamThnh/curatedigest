@@ -57,6 +57,19 @@ public class GeminiAiService {
         }
     }
 
+    //Gọi callGemini() với PromptTemplates.buildDeepReadPrompt() để phân tích bài viết
+    // theo chế độ người dùng chọn trên Reader Mode.
+    public String assistDeepReading(String title, String cleanContent, String mode) {
+        String safeTitle = title != null ? title.trim() : "";
+        String safeContent = cleanContent != null ? cleanContent.trim() : "";
+        String prompt = PromptTemplates.buildDeepReadPrompt(safeTitle,safeContent,mode);
+
+        String rawResponse = callGemini(prompt);
+        String cleanResponse = stripMarkdownCodeFence(rawResponse);
+
+        return cleanResponse;
+    }
+
     public String generateDigestIntro(List<String> articleTitles) {
         if (articleTitles == null || articleTitles.isEmpty()) return "";
         String prompt = PromptTemplates.buildDigestIntroPrompt(articleTitles);

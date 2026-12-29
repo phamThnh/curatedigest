@@ -154,6 +154,20 @@ public class ArticleService {
         return categories;
     }
 
+    //Tìm bài viết theo id và gọi aiService.assistDeepReading(...)
+    // theo chế độ được chọn (OUTLINE, TAKEAWAYS, ELI5, CRITICAL).
+    @Transactional(readOnly = true)
+    public String assistDeepReading(Long id, String mode) {
+        if (id == null) {
+            throw new IllegalArgumentException("Id bài viết không hợp lệ.");
+        }
+        String cleanMode = (mode != null && !mode.isBlank()) ? mode.trim().toUpperCase() : "OUTLINE";
+        Article article = articleRepository.findByIdWithTags(id).orElseThrow(()->
+                new IllegalArgumentException("Bài viết không tồn tại"));
+
+        return aiService.assistDeepReading(article.getTitle(),article.getCleanContent(),mode);
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Long> getStatusStats() {
         Map<String,Long> map = new HashMap<>();

@@ -189,27 +189,74 @@
             </c:if>
         </header>
 
-        <!-- AI 3-Bullet Summary Box -->
-        <c:if test="${not empty article.summaryBullets}">
-            <section class="reader-summary-box mb-8 rounded-2xl border p-5 sm:p-6">
-                <div class="flex items-center gap-2 mb-3">
+        <!-- AI On-Demand Deep Reading Assistant -->
+        <section id="aiDeepReadBox"
+                 data-article-id="${article.id}"
+                 class="reader-summary-box mb-8 rounded-2xl border p-4 sm:p-5 transition-colors">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div class="flex items-center gap-2">
                     <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-blue-600 text-white text-xs font-bold">
                         AI
                     </span>
-                    <h2 class="text-sm font-bold uppercase tracking-wider text-blue-600">
-                        Tóm tắt cốt lõi (3 ý chính)
+                    <h2 class="text-sm font-bold tracking-tight">
+                        Trợ lý đọc sâu
                     </h2>
+                    <span class="text-xs reader-muted hidden sm:inline">
+                        — Chọn góc độ muốn AI phân tích
+                    </span>
                 </div>
-                <ul class="space-y-2.5 text-sm sm:text-base leading-relaxed">
-                    <c:forEach items="${article.summaryBullets}" var="bullet">
-                        <li class="flex items-start gap-2.5">
-                            <span class="mt-2 w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0"></span>
-                            <span><c:out value="${bullet}" /></span>
-                        </li>
-                    </c:forEach>
-                </ul>
-            </section>
-        </c:if>
+
+                <div id="aiDeepReadActions" class="hidden items-center gap-1.5">
+                    <button type="button"
+                            id="aiDeepReadRegenBtn"
+                            title="Phân tích lại bằng Gemini"
+                            class="reader-btn px-2.5 py-1 text-xs font-medium rounded-lg border transition">
+                        Tạo lại
+                    </button>
+                    <button type="button"
+                            id="aiDeepReadCloseBtn"
+                            title="Thu gọn khung phân tích"
+                            class="reader-btn px-2.5 py-1 text-xs font-medium rounded-lg border transition">
+                        Thu gọn
+                    </button>
+                </div>
+            </div>
+
+            <!-- 4 Chế độ phân tích On-demand -->
+            <div class="flex flex-wrap gap-2">
+                <button type="button"
+                        data-ai-mode="OUTLINE"
+                        class="ai-mode-btn reader-btn px-3 py-1.5 text-xs font-semibold rounded-lg border transition">
+                    Tóm tắt từng phần
+                </button>
+                <button type="button"
+                        data-ai-mode="TAKEAWAYS"
+                        class="ai-mode-btn reader-btn px-3 py-1.5 text-xs font-semibold rounded-lg border transition">
+                    Bài học &amp; Áp dụng
+                </button>
+                <button type="button"
+                        data-ai-mode="ELI5"
+                        class="ai-mode-btn reader-btn px-3 py-1.5 text-xs font-semibold rounded-lg border transition">
+                    Giải thích dễ hiểu
+                </button>
+                <button type="button"
+                        data-ai-mode="CRITICAL"
+                        class="ai-mode-btn reader-btn px-3 py-1.5 text-xs font-semibold rounded-lg border transition">
+                    Góc nhìn phản biện
+                </button>
+            </div>
+
+            <!-- Loading State -->
+            <div id="aiDeepReadLoading" class="hidden mt-4 pt-4 border-t reader-border items-center gap-2.5 text-sm reader-muted">
+                <span class="spinner"></span>
+                <span>Gemini đang đọc bài và phân tích theo yêu cầu của bạn...</span>
+            </div>
+
+            <!-- Result Output -->
+            <div id="aiDeepReadResult"
+                 class="hidden mt-4 pt-4 border-t reader-border text-sm sm:text-base leading-relaxed space-y-2.5">
+            </div>
+        </section>
 
         <!-- Optional Thumbnail Cover -->
         <c:if test="${not empty article.thumbnailUrl}">

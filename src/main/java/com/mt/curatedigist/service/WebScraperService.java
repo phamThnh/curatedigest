@@ -25,11 +25,20 @@ public class WebScraperService {
 
     private static final String BLOCK_SELECTOR = "h1, h2, h3, h4, p, li, blockquote, pre";
 
+    private static final String NOISE_SELECTOR =
+            "script, style, noscript, iframe, nav, header, footer, aside, form, button, svg, " +
+                    ".advertisement, .ads, .related-news, .box-tinlienquan, .comment-box";
+
+    private static final String SPECIFIC_BODY_SELECTOR =
+            "[itemprop=articleBody], .detail-content, .fck_detail, .article-content, .post-content, .entry-content";
+
+    private static final int MIN_MAIN_ELEMENT_CHARS = 150;
+
     private static final String WEB_BLOCKED_MSG =
             "Trang web chặn trích xuất tự động. Hãy sao chép nội dung bài viết và dùng chế độ Dán văn bản thủ công.";
 
-    @Value("${gemini.api.connect-timeout-ms:10000}")
-    private int connectTimeOutMs;
+    @Value("${scraper.connect-timeout-ms:${gemini.api.connect-timeout-ms:10000}}")
+    private int connectTimeOutMs = 10000;
 
     public Map<String, String> scrapeUrl(String url) {
         if (url == null || url.isBlank()) {
@@ -60,42 +69,7 @@ public class WebScraperService {
                     .followRedirects(true)
                     .get();
 
-            // 1. Lấy title (ưu tiên og:title, fallback sang <title> và cleanURL)
-            String title = extractMetaText(document, "meta[property=og:title]");
-            if (title.isEmpty()) {
-                title = document.title() != null ? document.title().trim() : "";
-            }
-            if (title.isEmpty()) {
-                title = cleanURL;
-            }
-            title = truncate(title, 500);
-
-            // 2. Lấy thumbnailUrl (dùng absUrl để chuyển link tương đối thành tuyệt đối)
-            String thumbnailUrl = extractMetaUrl(document, "meta[property=og:image]");
-            if (thumbnailUrl.isEmpty()) {
-                thumbnailUrl = extractMetaUrl(document, "meta[name=twitter:image]");
-            }
-            thumbnailUrl = truncate(thumbnailUrl, 1000);
-
-            // 3. Trích xuất nội dung chính giữ nguyên cấu trúc đoạn văn
-            String cleanContent = extractCleanContent(document);
-
-            // 4. Xử lý riêng cho Facebook (tránh lưu nhầm trang đăng nhập)
-            if (isFacebook) {
-                String ogDesc = extractMetaText(document, "meta[property=og:description]");
-                if (looksLikeLoginWall(cleanContent) && !looksLikeLoginWall(ogDesc)) {
-                    cleanContent = ogDesc;
-                }
-                if (looksLikeLoginWall(cleanContent)) {
-                    throw new ScrapingFailedException(WEB_BLOCKED_MSG);
-                }
-            }
-
-            Map<String, String> result = new HashMap<>();
-            result.put("title", title);
-            result.put("thumbnailUrl", thumbnailUrl);
-            result.put("cleanContent", cleanContent);
-            return result;
+            return parseDocument(document, cleanURL, isFacebook);
 
         } catch (ScrapingFailedException e) {
             throw e;
@@ -108,31 +82,54 @@ public class WebScraperService {
         }
     }
 
-    private String extractMetaText(Document doc, String cssQuery) {
-        Element meta = doc.selectFirst(cssQuery);
-        return meta != null ? meta.attr("content").trim() : "";
+    // Package-private để WebScraperServiceTest kiểm thử trực tiếp bằng HTML mẫu không cần mạng
+    Map<String, String> parseDocument(Document document, String cleanURL, boolean isFacebook) {
+        // 1. Lấy title (ưu tiên og:title, fallback sang <title> và cleanURL)
+        String title = extractMetaText(document, "meta[property=og:title]");
+        if (title.isEmpty()) {
+            title = document.title() != null ? document.title().trim() : "";
+        }
+        if (title.isEmpty()) {
+            title = cleanURL;
+        }
+        title = truncate(title, 500);
+
+        // 2. Lấy thumbnailUrl (dùng absUrl để chuyển link tương đối thành tuyệt đối)
+        String thumbnailUrl = extractMetaUrl(document, "meta[property=og:image]");
+        if (thumbnailUrl.isEmpty()) {
+            thumbnailUrl = extractMetaUrl(document, "meta[name=twitter:image]");
+        }
+        thumbnailUrl = truncate(thumbnailUrl, 1000);
+
+        // 3. Trích xuất nội dung chính giữ nguyên cấu trúc đoạn văn
+        String cleanContent = extractCleanContent(document);
+
+        // 4. Xử lý Facebook login wall hoặc trang chặn bot không trích xuất được văn bản
+        if (isFacebook) {
+            String ogDesc = extractMetaText(document, "meta[property=og:description]");
+            if (looksLikeLoginWall(cleanContent) && !looksLikeLoginWall(ogDesc)) {
+                cleanContent = ogDesc;
+            }
+            if (looksLikeLoginWall(cleanContent)) {
+                throw new ScrapingFailedException(WEB_BLOCKED_MSG);
+            }
+        } else if (cleanContent.isBlank()) {
+            throw new ScrapingFailedException(WEB_BLOCKED_MSG);
+        }
+
+        Map<String, String> result = new HashMap<>();
+        result.put("title", title);
+        result.put("thumbnailUrl", thumbnailUrl);
+        result.put("cleanContent", cleanContent);
+        return result;
     }
 
-    private String extractMetaUrl(Document doc, String cssQuery) {
-        Element meta = doc.selectFirst(cssQuery);
-        if (meta == null) return "";
-        String absUrl = meta.absUrl("content");
-        return !absUrl.isEmpty() ? absUrl.trim() : meta.attr("content").trim();
-    }
-
-    private String extractCleanContent(Document doc) {
+    // Package-private để dễ viết Unit Test lọc thẻ nhiễu và giữ cấu trúc đoạn văn
+    String extractCleanContent(Document doc) {
         // Loại bỏ các thành phần rác không thuộc nội dung bài viết
-        doc.select("script, style, noscript, iframe, nav, header, footer, aside, form, button, svg, .advertisement, .ads")
-                .remove();
+        doc.select(NOISE_SELECTOR).remove();
 
-        // Ưu tiên vùng nội dung chính (<article> -> <main> -> <body>)
-        Element mainElement = doc.selectFirst("article");
-        if (mainElement == null) {
-            mainElement = doc.selectFirst("main");
-        }
-        if (mainElement == null) {
-            mainElement = doc.body();
-        }
+        Element mainElement = findBestContentElement(doc);
         if (mainElement == null) {
             return "";
         }
@@ -147,10 +144,8 @@ public class WebScraperService {
                 continue;
             }
 
-            // Lấy tên thẻ
             String tag = el.tagName().toLowerCase();
-            // Nếu là thẻ <pre> (thường chứa đoạn code lập trình),
-            // dùng el.wholeText() để giữ nguyên các dấu xuống dòng và thụt lề của code
+            // Với <pre> (đoạn code), dùng wholeText() để giữ nguyên xuống dòng và thụt lề
             String text = "pre".equals(tag)
                     ? el.wholeText().trim()
                     : el.text().replaceAll("\\s+", " ").trim();
@@ -159,7 +154,6 @@ public class WebScraperService {
                 continue;
             }
 
-            // Nếu thẻ là mục danh sách (<li>), tự động thêm dấu chấm tròn •
             if ("li".equals(tag)) {
                 paragraphs.add("• " + text);
             } else {
@@ -175,6 +169,58 @@ public class WebScraperService {
         return String.join("\n\n", paragraphs);
     }
 
+    private Element findBestContentElement(Document doc) {
+        // Tầng 1: Ưu tiên các vùng thân bài đặc thù (báo Việt, blog chuẩn schema)
+        Element bestSpecific = findLongestElement(doc.select(SPECIFIC_BODY_SELECTOR), MIN_MAIN_ELEMENT_CHARS);
+        if (bestSpecific != null) {
+            return bestSpecific;
+        }
+
+        // Tầng 2: Chọn thẻ <article> dài nhất (tránh bắt nhầm thẻ tin liên quan ngắn)
+        Element bestArticle = findLongestElement(doc.select("article"), MIN_MAIN_ELEMENT_CHARS);
+        if (bestArticle != null) {
+            return bestArticle;
+        }
+
+        // Tầng 3: Fallback sang <main>, rồi tới <article> bất kỳ (cho bài ngắn), cuối cùng là <body>
+        Element main = doc.selectFirst("main");
+        if (main != null && main.text().trim().length() >= MIN_MAIN_ELEMENT_CHARS) {
+            return main;
+        }
+
+        Element anyArticle = findLongestElement(doc.select("article"), 1);
+        if (anyArticle != null) {
+            return anyArticle;
+        }
+
+        return main != null ? main : doc.body();
+    }
+
+    private Element findLongestElement(Elements candidates, int minChars) {
+        Element best = null;
+        int maxLen = minChars - 1;
+        for (Element candidate : candidates) {
+            int len = candidate.text().replaceAll("\\s+", " ").trim().length();
+            if (len > maxLen) {
+                maxLen = len;
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private String extractMetaText(Document doc, String cssQuery) {
+        Element meta = doc.selectFirst(cssQuery);
+        return meta != null ? meta.attr("content").trim() : "";
+    }
+
+    private String extractMetaUrl(Document doc, String cssQuery) {
+        Element meta = doc.selectFirst(cssQuery);
+        if (meta == null) return "";
+        String absUrl = meta.absUrl("content");
+        return !absUrl.isEmpty() ? absUrl.trim() : meta.attr("content").trim();
+    }
+
     private String truncate(String value, int maxLength) {
         if (value == null || value.length() <= maxLength) {
             return value;
@@ -183,6 +229,7 @@ public class WebScraperService {
     }
 
     private boolean isFacebookHost(String host) {
+        if (host == null) return false;
         String h = host.toLowerCase();
         return h.equals("facebook.com") || h.endsWith(".facebook.com")
                 || h.equals("fb.com") || h.endsWith(".fb.com")
