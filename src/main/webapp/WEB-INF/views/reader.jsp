@@ -363,6 +363,11 @@
         </button>
     </div>
 
+    <!-- ==================== FLOATING CHATBOT WIDGET ==================== -->
+    <jsp:include page="chatbot-widget.jsp">
+        <jsp:param name="articleId" value="${article.id}" />
+    </jsp:include>
+
     <!-- ==================== SCRIPTS ==================== -->
     <script>
         window.APP_CONTEXT_PATH = '${ctx}';

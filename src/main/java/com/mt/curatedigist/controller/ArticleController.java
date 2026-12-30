@@ -2,8 +2,10 @@ package com.mt.curatedigist.controller;
 
 import com.mt.curatedigist.entity.Article;
 import com.mt.curatedigist.entity.ArticleStatus;
+import com.mt.curatedigist.entity.ChatMessage;
 import com.mt.curatedigist.service.ArticleService;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Slice;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
@@ -61,7 +63,7 @@ public class ArticleController {
             model.addAttribute("totalElements", articlePage.getTotalElements());
         }
 
-        Map<String, Long> stats = articleService.getStatusStats();
+        Map<String, Long> stats = articleService.getDashboardStats();
         model.addAttribute("tags", articleService.getAllTags());
         model.addAttribute("categories", articleService.getAllCategories());
 
@@ -69,6 +71,8 @@ public class ArticleController {
         model.addAttribute("unreadCount", stats.getOrDefault("unread", 0L));
         model.addAttribute("readingCount", stats.getOrDefault("reading", 0L));
         model.addAttribute("archivedCount", stats.getOrDefault("archived", 0L));
+        model.addAttribute("deadLinkCount", stats.getOrDefault("deadLinks", 0L));
+        model.addAttribute("staleCount", stats.getOrDefault("staleArticles", 0L));
 
         model.addAttribute("activeTab", isCleanupTab ? "cleanup" : tab);
         return "index";
@@ -182,5 +186,59 @@ public class ArticleController {
     public ResponseEntity<Void> deleteBatch(@RequestBody List<Long> ids) {
         articleService.deleteArticlesBatch(ids);
         return ResponseEntity.noContent().build();
+    }
+
+    //Nhận question và articleId (tùy chọn), gọi articleService.askAiAssistant()
+    //và trả về JSON {"answer": "..."}
+    @PostMapping("/api/chat/ask")
+    @ResponseBody
+    public ResponseEntity<Map<String, String>> askChatbot(@RequestBody Map<String, Object> payload) {
+        if (payload == null) {
+            throw new IllegalArgumentException("Dữ liệu câu hỏi không hợp lệ");
+        }
+        Object rawQuestion = payload.get("question");
+        String question = rawQuestion != null ? rawQuestion.toString().trim() : "";
+        if (question.isEmpty()) {
+            throw new IllegalArgumentException("Nội dung câu hỏi không được để trống");
+        }
+
+        Long articleId = null;
+        Object rawArticleId = payload.get("articleId");
+        if (rawArticleId instanceof Number number) {
+            articleId = number.longValue();
+        } else if (rawArticleId instanceof String str && !str.isBlank()) {
+            try {
+                articleId = Long.parseLong(str.trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("ID bài viết không hợp lệ");
+            }
+        }
+
+        String answer = articleService.askAiAssistant(question, articleId);
+        return ResponseEntity.ok(Map.of("answer", answer));
+    }
+
+    //Lấy lịch sử chat phân trang (mỗi lần 20 tin) của 1 bài viết hoặc toàn kho
+    @GetMapping("/api/chat/history")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> getChatHistory(@RequestParam(required = false) Long articleId,
+                                                              @RequestParam(defaultValue = "0") int page) {
+        int safePage = Math.max(page, 0);
+        Slice<ChatMessage> slice = articleService.getChatHistory(articleId, safePage);
+        List<Map<String, Object>> messages = slice.getContent().reversed().stream()
+                .map(msg -> {
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("role", msg.getRole() != null ? msg.getRole().name() : "USER");
+                    item.put("content", msg.getContent() != null ? msg.getContent() : "");
+                    item.put("createdAt", msg.getCreatedAt() != null ? msg.getCreatedAt().toString() : "");
+                    return item;
+                })
+                .toList();
+
+        Map<String, Object> body = new HashMap<>();
+        body.put("messages", messages);
+        body.put("hasNext", slice.hasNext());
+        body.put("page", safePage);
+        return ResponseEntity.ok(body);
     }
 }

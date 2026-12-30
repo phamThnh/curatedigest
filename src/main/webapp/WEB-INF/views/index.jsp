@@ -961,6 +961,9 @@
         </div>
     </div>
 
+    <!-- ==================== FLOATING CHATBOT WIDGET ==================== -->
+    <jsp:include page="chatbot-widget.jsp" />
+
     <!-- ==================== SCRIPTS ==================== -->
     <script>
         window.APP_CONTEXT_PATH = '${ctx}';

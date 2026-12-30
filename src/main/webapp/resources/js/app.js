@@ -1386,23 +1386,167 @@
             }
         });
     }
-    // ==================== FLOATING CHATBOT TOGGLE (CƠ BẢN) ====================
+    // ==================== FLOATING CHATBOT WIDGET (NGÀY 24) ====================
 
+    const chatWidget = document.getElementById('chatbotWidget');
     const chatToggleBtn = document.getElementById('chatbotToggleBtn');
     const chatCloseBtn = document.getElementById('chatbotCloseBtn');
     const chatPanel = document.getElementById('chatbotPanel');
+    const chatMessagesEl = document.getElementById('chatMessages');
+    const chatLoadMoreBtn = document.getElementById('chatLoadMoreBtn');
+    const chatEmptyHint = document.getElementById('chatEmptyHint');
+    const chatTyping = document.getElementById('chatTypingIndicator');
+    const chatForm = document.getElementById('chatForm');
     const chatInput = document.getElementById('chatInput');
+    const chatSendBtn = document.getElementById('chatSendBtn');
 
-    function toggleChat(forceOpen) {
-        if (!chatPanel) return;
-        const shouldOpen = typeof forceOpen === 'boolean'
-            ? forceOpen
-            : chatPanel.classList.contains('hidden');
-        chatPanel.classList.toggle('hidden', !shouldOpen);
-        chatPanel.classList.toggle('flex', shouldOpen);
-        if (shouldOpen && chatInput) chatInput.focus();
+    if (chatPanel && chatMessagesEl) {
+        const rawArticleId = chatWidget?.dataset.articleId?.trim() || '';
+        const chatArticleId = rawArticleId ? Number(rawArticleId) : null;
+        let chatPage = 0;
+        let chatHasLoadedInitial = false;
+        let chatLoadingHistory = false;
+
+        function formatChatTextWithLinks(text) {
+            const escaped = escapeHtml(text || '');
+            // Chuyển /read/{id} thành link bấm mở bài viết trực tiếp
+            const withLinks = escaped.replace(/(\/read\/\d+)/g, (match) => {
+                return `<a href="${CTX}${match}" class="underline font-semibold text-blue-600 hover:text-blue-800">${match}</a>`;
+            });
+            return withLinks.replace(/\n/g, '<br>');
+        }
+
+        function createChatBubble(role, content) {
+            const isUser = String(role).toUpperCase() === 'USER';
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex ${isUser ? 'justify-end' : 'justify-start'}`;
+
+            const bubble = document.createElement('div');
+            bubble.className = isUser
+                ? 'max-w-[85%] px-3.5 py-2 rounded-2xl rounded-br-sm bg-blue-600 text-white text-sm leading-relaxed break-words'
+                : 'max-w-[88%] px-3.5 py-2 rounded-2xl rounded-bl-sm bg-white border border-slate-200 text-slate-800 text-sm leading-relaxed shadow-sm break-words';
+
+            if (isUser) {
+                bubble.innerHTML = escapeHtml(content).replace(/\n/g, '<br>');
+            } else {
+                bubble.innerHTML = formatChatTextWithLinks(content);
+            }
+
+            wrapper.appendChild(bubble);
+            return wrapper;
+        }
+
+        async function loadChatHistory(pageToLoad, prepend) {
+            if (chatLoadingHistory) return;
+            chatLoadingHistory = true;
+            if (chatLoadMoreBtn) chatLoadMoreBtn.disabled = true;
+
+            try {
+                const params = new URLSearchParams({ page: String(pageToLoad) });
+                if (chatArticleId !== null && !Number.isNaN(chatArticleId)) {
+                    params.set('articleId', String(chatArticleId));
+                }
+
+                const res = await fetch(`${CTX}/api/chat/history?${params.toString()}`, {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!res.ok) return;
+
+                const data = await res.json();
+                const messages = Array.isArray(data.messages) ? data.messages : [];
+                const hasNext = Boolean(data.hasNext);
+
+                if (messages.length > 0 && chatEmptyHint) {
+                    chatEmptyHint.classList.add('hidden');
+                }
+
+                const prevScrollHeight = chatMessagesEl.scrollHeight;
+                if (prepend && chatLoadMoreBtn) {
+                    const frag = document.createDocumentFragment();
+                    messages.forEach(m => frag.appendChild(createChatBubble(m.role, m.content)));
+                    chatLoadMoreBtn.insertAdjacentElement('afterend', document.createElement('div'));
+                    const anchor = chatLoadMoreBtn.nextElementSibling;
+                    anchor.replaceWith(frag);
+                    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight - prevScrollHeight;
+                } else {
+                    messages.forEach(m => chatMessagesEl.appendChild(createChatBubble(m.role, m.content)));
+                    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+                }
+
+                chatPage = pageToLoad;
+                if (chatLoadMoreBtn) {
+                    chatLoadMoreBtn.classList.toggle('hidden', !hasNext);
+                }
+                chatHasLoadedInitial = true;
+            } catch (_) {
+                // Bỏ qua lỗi mạng khi tải lịch sử
+            } finally {
+                chatLoadingHistory = false;
+                if (chatLoadMoreBtn) chatLoadMoreBtn.disabled = false;
+            }
+        }
+
+        function toggleChat(forceOpen) {
+            const shouldOpen = typeof forceOpen === 'boolean'
+                ? forceOpen
+                : chatPanel.classList.contains('hidden');
+            chatPanel.classList.toggle('hidden', !shouldOpen);
+            chatPanel.classList.toggle('flex', shouldOpen);
+            if (shouldOpen) {
+                if (!chatHasLoadedInitial) {
+                    loadChatHistory(0, false);
+                }
+                chatInput?.focus();
+            }
+        }
+
+        chatToggleBtn?.addEventListener('click', () => toggleChat());
+        chatCloseBtn?.addEventListener('click', () => toggleChat(false));
+        chatLoadMoreBtn?.addEventListener('click', () => loadChatHistory(chatPage + 1, true));
+
+        chatForm?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const question = chatInput ? chatInput.value.trim() : '';
+            if (!question) return;
+
+            if (chatEmptyHint) chatEmptyHint.classList.add('hidden');
+            chatMessagesEl.appendChild(createChatBubble('USER', question));
+            chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+            if (chatInput) chatInput.value = '';
+            if (chatSendBtn) chatSendBtn.disabled = true;
+            chatTyping?.classList.remove('hidden');
+
+            try {
+                const payload = { question };
+                if (chatArticleId !== null && !Number.isNaN(chatArticleId)) {
+                    payload.articleId = chatArticleId;
+                }
+
+                const res = await fetch(`${CTX}/api/chat/ask`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!res.ok) {
+                    const errMsg = await extractErrorMessage(res, 'Không thể gửi câu hỏi lúc này.');
+                    chatMessagesEl.appendChild(createChatBubble('ASSISTANT', errMsg));
+                    return;
+                }
+
+                const data = await res.json();
+                chatMessagesEl.appendChild(createChatBubble('ASSISTANT', data.answer || 'Không có phản hồi.'));
+            } catch (_) {
+                chatMessagesEl.appendChild(createChatBubble('ASSISTANT', 'Lỗi kết nối tới máy chủ. Vui lòng thử lại.'));
+            } finally {
+                chatTyping?.classList.add('hidden');
+                if (chatSendBtn) chatSendBtn.disabled = false;
+                chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+                chatInput?.focus();
+            }
+        });
     }
-
-    chatToggleBtn?.addEventListener('click', () => toggleChat());
-    chatCloseBtn?.addEventListener('click', () => toggleChat(false));
 })();

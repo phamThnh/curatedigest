@@ -1,16 +1,14 @@
 package com.mt.curatedigist.service;
 
 import com.mt.curatedigist.dto.AiEnrichmentResult;
-import com.mt.curatedigist.entity.Article;
-import com.mt.curatedigist.entity.ArticleStatus;
-import com.mt.curatedigist.entity.LinkHealthStatus;
-import com.mt.curatedigist.entity.Tag;
+import com.mt.curatedigist.entity.*;
 import com.mt.curatedigist.exception.AiServiceException;
 import com.mt.curatedigist.exception.ResourceNotFoundException;
 import com.mt.curatedigist.exception.ScrapingFailedException;
 import com.mt.curatedigist.repository.ArticleRepository;
 import com.mt.curatedigist.repository.ChatMessageRepository;
 import com.mt.curatedigist.repository.TagRepository;
+import com.mt.curatedigist.util.PromptTemplates;
 import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -453,5 +451,120 @@ public class ArticleService {
     public void deleteArticlesBatch(List<Long> ids) {
         if (ids == null) throw new IllegalArgumentException("Id không hợp lệ");
         articleRepository.deleteAllByIdInBatch(ids);
+    }
+
+    //Tìm Article nếu articleId != null (nếu null thì để article = null);
+    // lưu câu hỏi (role = "USER") vào chatMessageRepository;
+    // gọi PromptTemplates.buildArticleChatPrompt()
+    // hoặc PromptTemplates.buildKnowledgeSearchPrompt();
+    // gọi aiService.askChatbot(),
+    // lưu câu trả lời (role = "ASSISTANT") vào DB và trả về kết quả.
+    @Transactional
+    public String askAiAssistant(String question, Long articleId) {
+        if (question == null || question.isBlank()) {
+            throw new IllegalArgumentException("Nội dung câu hỏi không hợp lệ");
+        }
+        String cleanQuestion = question.trim();
+
+        // 1. Tìm bài viết nếu người dùng đang hỏi trong một bài cụ thể
+        Article article = null;
+        if (articleId != null) {
+            article = articleRepository.findByIdWithTags(articleId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Bài viết không tồn tại"));
+        }
+
+        // 2. Lưu câu hỏi của người dùng (đổi Role.USER -> "USER" nếu ChatMessage.role là String)
+        ChatMessage userMessage = new ChatMessage();
+        userMessage.setRole(Role.USER);
+        userMessage.setArticle(article);
+        userMessage.setContent(cleanQuestion);
+        chatMessageRepository.save(userMessage);
+
+        // 3. Build prompt tương ứng với 2 chế độ
+        String prompt;
+        if (article != null) {
+            String content = article.getCleanContent();
+            if ((content == null || content.isBlank())
+                    && article.getSummaryBullets() != null && !article.getSummaryBullets().isEmpty()) {
+                content = String.join("\n- ", article.getSummaryBullets());
+            }
+            prompt = PromptTemplates.buildArticleChatPrompt(article.getTitle(), content, cleanQuestion);
+        } else {
+            List<Article> recentArticles = articleRepository
+                    .findAll(PageRequest.of(0, 50, Sort.by(Sort.Direction.DESC, "id")))
+                    .getContent();
+            String articlesContext = buildArticlesContext(recentArticles);
+            prompt = PromptTemplates.buildKnowledgeSearchPrompt(articlesContext, cleanQuestion);
+        }
+
+        // 4. Gọi Gemini lấy câu trả lời
+        String aiAnswer = aiService.askChatbot(prompt);
+        if (aiAnswer == null || aiAnswer.isBlank()) {
+            aiAnswer = "Xin lỗi, hiện chưa thể tạo câu trả lời. Bạn vui lòng thử lại sau.";
+        }
+
+        // 5. Lưu câu trả lời của trợ lý vào DB (đổi Role.ASSISTANT -> "ASSISTANT" nếu role là String)
+        ChatMessage assistantMessage = new ChatMessage();
+        assistantMessage.setRole(Role.ASSISTANT);
+        assistantMessage.setArticle(article);
+        assistantMessage.setContent(aiAnswer);
+        chatMessageRepository.save(assistantMessage);
+
+        return aiAnswer;
+    }
+
+    private String buildArticlesContext(List<Article> articles) {
+        if (articles == null || articles.isEmpty()) {
+            return "";
+        }
+
+        StringBuilder sb = new StringBuilder();
+        for (Article art : articles) {
+            sb.append("- ID: ").append(art.getId())
+                    .append(" | Link: /read/").append(art.getId())
+                    .append(" | Tiêu đề: ")
+                    .append(art.getTitle() != null && !art.getTitle().isBlank() ? art.getTitle().trim() : "Không có tiêu đề");
+
+            if (art.getCategory() != null && !art.getCategory().isBlank()) {
+                sb.append(" | Chủ đề: ").append(art.getCategory().trim());
+            }
+
+            if (art.getTags() != null && !art.getTags().isEmpty()) {
+                String tagList = art.getTags().stream()
+                        .map(tag -> tag.getName())
+                        .filter(name -> name != null && !name.isBlank())
+                        .collect(Collectors.joining(", "));
+                if (!tagList.isEmpty()) {
+                    sb.append(" | Tags: ").append(tagList);
+                }
+            }
+
+            if (art.getSummaryBullets() != null && !art.getSummaryBullets().isEmpty()) {
+                sb.append(" | Tóm tắt: ").append(String.join("; ", art.getSummaryBullets()));
+            }
+
+            sb.append("\n");
+        }
+        return sb.toString();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Long> getDashboardStats() {
+        Map<String, Long> stats = getStatusStats();
+        stats.put("deadLinks", (long) getDeadLinkArticles().size());
+        stats.put("staleArticles", (long) getStaleArticles().size());
+        return stats;
+    }
+
+    //Tạo Pageable pageable = PageRequest.of(page, 20); nếu articleId != null gọi findByArticle_IdOrderByCreatedAtDesc(articleId, pageable), ngược lại gọi findByArticleIsNullOrderByCreatedAtDesc(pageable).
+    @Transactional(readOnly = true)
+    public Slice<ChatMessage> getChatHistory(Long articleId, int page) {
+        int safePage = Math.max(page, 0);
+        Pageable pageable = PageRequest.of(safePage, 20);
+
+        if (articleId != null) {
+            return chatMessageRepository.findByArticle_IdOrderByCreatedAtDesc(articleId, pageable);
+        }
+        return chatMessageRepository.findByArticleIsNullOrderByCreatedAtDesc(pageable);
     }
 }
