@@ -241,21 +241,21 @@
 
     function prependArticleToGrid(article) {
         const grid = document.getElementById('articleGrid');
-        if (!grid) return;
+        if (grid) {
+            const emptyState = document.getElementById('emptyState');
+            if (emptyState) emptyState.remove();
 
-        const emptyState = document.getElementById('emptyState');
-        if (emptyState) emptyState.remove();
+            const skeleton = document.getElementById('skeletonCard');
+            const newCard = createArticleCardElement(article);
 
-        const skeleton = document.getElementById('skeletonCard');
-        const newCard = createArticleCardElement(article);
-
-        if (skeleton && skeleton.parentNode === grid) {
-            skeleton.insertAdjacentElement('afterend', newCard);
-        } else {
-            grid.prepend(newCard);
+            if (skeleton && skeleton.parentNode === grid) {
+                skeleton.insertAdjacentElement('afterend', newCard);
+            } else {
+                grid.prepend(newCard);
+            }
+            adjustCounter('visibleTotalCount', 1);
         }
 
-        adjustCounter('visibleTotalCount', 1);
         adjustCounter('statTotalCount', 1);
         adjustCounter('statUnreadCount', 1);
     }
@@ -598,6 +598,237 @@
         }
     });
 
+    // ==================== CLEANUP TAB (NGÀY 17) ====================
+
+    const cleanupTabPanel = document.getElementById('cleanupTabPanel');
+    if (cleanupTabPanel) {
+        const SCAN_TOAST_KEY = 'curatedigest_last_scan_toast';
+
+        // Hiện lại thông báo kết quả quét sau khi reload trang
+        try {
+            const lastScanMsg = sessionStorage.getItem(SCAN_TOAST_KEY);
+            if (lastScanMsg) {
+                sessionStorage.removeItem(SCAN_TOAST_KEY);
+                showToast(lastScanMsg, 'success');
+            }
+        } catch (_) {}
+
+        const scanBtn = document.getElementById('scanDeadLinksBtn');
+        const scanSpinner = document.getElementById('scanDeadLinksSpinner');
+        const scanBtnText = document.getElementById('scanDeadLinksBtnText');
+
+        const selectAllCheckbox = document.getElementById('selectAllCleanupCheckbox');
+        const groupSelectCheckboxes = cleanupTabPanel.querySelectorAll('.cleanup-group-select');
+        const selectedCountEl = document.getElementById('selectedCleanupCount');
+        const deleteBatchBtn = document.getElementById('deleteBatchBtn');
+        const deleteBatchBtnText = document.getElementById('deleteBatchBtnText');
+
+        function getAllItemCheckboxes() {
+            return Array.from(cleanupTabPanel.querySelectorAll('.cleanup-checkbox'));
+        }
+
+        function getSelectedArticleIds() {
+            const ids = new Set();
+            getAllItemCheckboxes().forEach((cb) => {
+                if (cb.checked) {
+                    const id = Number(cb.value);
+                    if (!Number.isNaN(id)) ids.add(id);
+                }
+            });
+            return Array.from(ids);
+        }
+
+        function refreshSelectionUI() {
+            const checkboxes = getAllItemCheckboxes();
+            const selectedIds = getSelectedArticleIds();
+
+            if (selectedCountEl) {
+                selectedCountEl.textContent = String(selectedIds.length);
+            }
+
+            if (deleteBatchBtn) {
+                deleteBatchBtn.disabled = selectedIds.length === 0;
+            }
+            if (deleteBatchBtnText) {
+                deleteBatchBtnText.textContent = selectedIds.length > 0
+                    ? `Xóa hàng loạt (${selectedIds.length})`
+                    : 'Xóa hàng loạt';
+            }
+
+            if (selectAllCheckbox) {
+                selectAllCheckbox.disabled = checkboxes.length === 0;
+                selectAllCheckbox.checked = checkboxes.length > 0 && checkboxes.every((cb) => cb.checked);
+            }
+
+            // Đồng bộ checkbox "Chọn mục này" của từng nhóm (dead / stale)
+            groupSelectCheckboxes.forEach((groupCb) => {
+                const group = groupCb.dataset.selectGroup;
+                const groupBoxes = checkboxes.filter((cb) => cb.dataset.group === group);
+                groupCb.disabled = groupBoxes.length === 0;
+                groupCb.checked = groupBoxes.length > 0 && groupBoxes.every((cb) => cb.checked);
+            });
+        }
+
+        function updateGroupCountsAndEmptyStates() {
+            const groups = [
+                {
+                    group: 'dead',
+                    listId: 'deadArticlesList',
+                    countId: 'deadArticlesCount',
+                    emptyText: 'Không còn link chết nào trong danh sách.'
+                },
+                {
+                    group: 'stale',
+                    listId: 'staleArticlesList',
+                    countId: 'staleArticlesCount',
+                    emptyText: 'Tuyệt vời! Không còn bài viết nào bị bám bụi quá 6 tháng.'
+                }
+            ];
+
+            groups.forEach(({ group, listId, countId, emptyText }) => {
+                const listEl = document.getElementById(listId);
+                const countEl = document.getElementById(countId);
+                if (!listEl) return;
+
+                const remaining = listEl.querySelectorAll(`.cleanup-item[data-cleanup-group="${group}"]`).length;
+                if (countEl) countEl.textContent = String(remaining);
+
+                if (remaining === 0 && !listEl.querySelector('.cleanup-empty')) {
+                    const empty = document.createElement('div');
+                    empty.className = 'cleanup-empty px-5 py-8 text-center text-sm text-slate-500';
+                    empty.textContent = emptyText;
+                    listEl.appendChild(empty);
+                }
+            });
+        }
+
+        // 1. Tick chọn từng bài / chọn theo nhóm (đồng bộ nếu bài xuất hiện ở cả 2 danh sách)
+        cleanupTabPanel.addEventListener('change', (e) => {
+            const itemCb = e.target.closest('.cleanup-checkbox');
+            if (itemCb) {
+                const id = itemCb.value;
+                getAllItemCheckboxes().forEach((cb) => {
+                    if (cb.value === id) cb.checked = itemCb.checked;
+                });
+                refreshSelectionUI();
+                return;
+            }
+
+            const groupCb = e.target.closest('.cleanup-group-select');
+            if (groupCb) {
+                const group = groupCb.dataset.selectGroup;
+                const checked = groupCb.checked;
+                const affectedIds = new Set();
+                getAllItemCheckboxes().forEach((cb) => {
+                    if (cb.dataset.group === group) {
+                        cb.checked = checked;
+                        affectedIds.add(cb.value);
+                    }
+                });
+                getAllItemCheckboxes().forEach((cb) => {
+                    if (affectedIds.has(cb.value)) cb.checked = checked;
+                });
+                refreshSelectionUI();
+            }
+        });
+
+        selectAllCheckbox?.addEventListener('change', () => {
+            const checked = selectAllCheckbox.checked;
+            getAllItemCheckboxes().forEach((cb) => {
+                cb.checked = checked;
+            });
+            refreshSelectionUI();
+        });
+
+        refreshSelectionUI();
+
+        // 2. Quét link chết ngay (POST /api/articles/scan-dead-links)
+        scanBtn?.addEventListener('click', async () => {
+            scanBtn.disabled = true;
+            scanSpinner?.classList.remove('hidden');
+            if (scanBtnText) scanBtnText.textContent = 'Đang quét link...';
+
+            try {
+                const res = await fetch(`${CTX}/api/articles/scan-dead-links`, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json' }
+                });
+
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể quét link chết lúc này.'), 'error');
+                    return;
+                }
+
+                const stats = await res.json();
+                const total = stats.totalScanned ?? 0;
+                const alive = stats.aliveCount ?? 0;
+                const dead = stats.deadCount ?? 0;
+                const summaryMsg = `Đã quét xong ${total} bài: ${alive} sống, ${dead} link lỗi/chết.`;
+
+                try {
+                    sessionStorage.setItem(SCAN_TOAST_KEY, summaryMsg);
+                } catch (_) {}
+
+                window.location.href = `${CTX}/?tab=cleanup`;
+            } catch (_) {
+                showToast('Lỗi kết nối khi quét link chết.', 'error');
+            } finally {
+                scanBtn.disabled = false;
+                scanSpinner?.classList.add('hidden');
+                if (scanBtnText) scanBtnText.textContent = 'Quét link chết ngay';
+            }
+        });
+
+        // 3. Xóa hàng loạt bài đã chọn (DELETE /api/articles/batch)
+        deleteBatchBtn?.addEventListener('click', async () => {
+            const ids = getSelectedArticleIds();
+            if (ids.length === 0) return;
+
+            if (!window.confirm(`Bạn có chắc muốn xóa vĩnh viễn ${ids.length} bài viết đã chọn khỏi kho lưu trữ?`)) {
+                return;
+            }
+
+            deleteBatchBtn.disabled = true;
+            if (deleteBatchBtnText) deleteBatchBtnText.textContent = 'Đang xóa...';
+
+            try {
+                const res = await fetch(`${CTX}/api/articles/batch`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify(ids)
+                });
+
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể xóa hàng loạt bài viết.'), 'error');
+                    refreshSelectionUI();
+                    return;
+                }
+
+                // Cập nhật số đếm sidebar (mỗi ID chỉ trừ 1 lần dù hiện ở cả 2 danh sách)
+                ids.forEach((id) => {
+                    const rows = cleanupTabPanel.querySelectorAll(`.cleanup-item[data-cleanup-article-id="${id}"]`);
+                    const status = rows[0]?.dataset.status;
+                    adjustCounter('statTotalCount', -1);
+                    if (status === 'UNREAD') adjustCounter('statUnreadCount', -1);
+                    if (status === 'READING') adjustCounter('statReadingCount', -1);
+                    if (status === 'ARCHIVED') adjustCounter('statArchivedCount', -1);
+
+                    rows.forEach((row) => row.remove());
+                });
+
+                updateGroupCountsAndEmptyStates();
+                refreshSelectionUI();
+                showToast(`Đã xóa thành công ${ids.length} bài viết.`, 'success');
+            } catch (_) {
+                showToast('Lỗi kết nối khi xóa hàng loạt bài viết.', 'error');
+                refreshSelectionUI();
+            }
+        });
+    }
+
     // ==================== READER MODE & ON-DEMAND AI ASSISTANT ====================
 
     const readerPage = document.getElementById('readerPage');
@@ -774,6 +1005,7 @@
                 function applyInlineFormatting(text) {
                     return text
                         .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold">$1</strong>')
+                        .replace(/\*([^*\n]+)\*/g, '<em class="italic">$1</em>')
                         .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-blue-600/10 text-xs font-mono">$1</code>');
                 }
 
@@ -906,6 +1138,254 @@
         }
     }
 
+    // ==================== DIGEST MANAGEMENT & PUBLIC SHARE (NGÀY 20) ====================
+
+    // 1. Copy link chia sẻ /p/{slug} (hoạt động ở cả trang quản lý và trang tạp chí công khai)
+    async function copyTextToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+            return;
+        }
+        // Fallback cho môi trường HTTP không phải localhost
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        const ok = document.execCommand('copy');
+        textarea.remove();
+        if (!ok) {
+            throw new Error('Copy command failed');
+        }
+    }
+
+    document.addEventListener('click', async (e) => {
+        const copyBtn = e.target.closest('.copy-digest-link-btn');
+        if (!copyBtn) return;
+
+        const slug = copyBtn.dataset.copySlug;
+        if (!slug) return;
+
+        const shareUrl = `${window.location.origin}${CTX}/p/${encodeURIComponent(slug)}`;
+        try {
+            await copyTextToClipboard(shareUrl);
+            const labelEl = copyBtn.querySelector('.copy-btn-label');
+            const originalText = labelEl ? labelEl.textContent : '';
+            if (labelEl) {
+                labelEl.textContent = 'Đã copy link!';
+                setTimeout(() => {
+                    labelEl.textContent = originalText || 'Copy link chia sẻ';
+                }, 1800);
+            }
+            showToast(`Đã sao chép link chia sẻ: ${shareUrl}`, 'success');
+        } catch (_) {
+            showToast('Không thể sao chép tự động. Hãy mở tạp chí và copy từ thanh địa chỉ.', 'error');
+        }
+    });
+
+    // 2. Trang Quản lý Bản tin (/digests): Tạo tùy chọn, Tạo nhanh 5 bài chưa đọc, Xóa bản tin
+    const digestManagePage = document.getElementById('digestManagePage');
+    if (digestManagePage) {
+        const DIGEST_TOAST_KEY = 'curatedigest_last_digest_toast';
+
+        try {
+            const pendingMsg = sessionStorage.getItem(DIGEST_TOAST_KEY);
+            if (pendingMsg) {
+                sessionStorage.removeItem(DIGEST_TOAST_KEY);
+                showToast(pendingMsg, 'success');
+            }
+        } catch (_) {}
+
+        const createForm = document.getElementById('createDigestForm');
+        const titleInput = document.getElementById('digestTitleInput');
+        const selectedCountEl = document.getElementById('selectedDigestArticleCount');
+        const createSubmitBtn = document.getElementById('createDigestSubmitBtn');
+        const createSpinner = document.getElementById('createDigestSpinner');
+        const createBtnText = document.getElementById('createDigestBtnText');
+
+        const quick5Btn = document.getElementById('quickDigest5Btn');
+        const quickSpinner = document.getElementById('quickDigestSpinner');
+        const quickBtnText = document.getElementById('quickDigestBtnText');
+
+        const selectTop5Btn = document.getElementById('selectTop5UnreadBtn');
+        const clearSelectionBtn = document.getElementById('clearDigestSelectionBtn');
+        const digestListContainer = document.getElementById('digestListContainer');
+
+        function getDigestCheckboxes() {
+            return Array.from(digestManagePage.querySelectorAll('.digest-article-checkbox'));
+        }
+
+        function getSelectedDigestArticleIds() {
+            return getDigestCheckboxes()
+                .filter((cb) => cb.checked)
+                .map((cb) => Number(cb.value))
+                .filter((id) => !Number.isNaN(id));
+        }
+
+        function syncDigestSelectionUI() {
+            const selectedIds = getSelectedDigestArticleIds();
+            if (selectedCountEl) selectedCountEl.textContent = String(selectedIds.length);
+            if (createSubmitBtn) createSubmitBtn.disabled = selectedIds.length === 0;
+        }
+
+        digestManagePage.addEventListener('change', (e) => {
+            if (e.target.closest('.digest-article-checkbox')) {
+                syncDigestSelectionUI();
+            }
+        });
+
+        selectTop5Btn?.addEventListener('click', () => {
+            const boxes = getDigestCheckboxes();
+            boxes.forEach((cb, idx) => {
+                cb.checked = idx < 5;
+            });
+            syncDigestSelectionUI();
+        });
+
+        clearSelectionBtn?.addEventListener('click', () => {
+            getDigestCheckboxes().forEach((cb) => {
+                cb.checked = false;
+            });
+            syncDigestSelectionUI();
+        });
+
+        syncDigestSelectionUI();
+
+        async function submitCreateDigest(title, articleIds, isQuickMode) {
+            if (!Array.isArray(articleIds) || articleIds.length === 0) {
+                showToast('Vui lòng chọn ít nhất 1 bài viết chưa đọc để tạo bản tin.', 'warning');
+                return;
+            }
+
+            if (createSubmitBtn) createSubmitBtn.disabled = true;
+            if (quick5Btn) quick5Btn.disabled = true;
+
+            if (isQuickMode) {
+                quickSpinner?.classList.remove('hidden');
+                if (quickBtnText) quickBtnText.textContent = 'Đang tạo bản tin...';
+            } else {
+                createSpinner?.classList.remove('hidden');
+                if (createBtnText) createBtnText.textContent = 'Đang xuất bản...';
+            }
+
+            try {
+                const res = await fetch(`${CTX}/api/digests/create`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        title: (title || '').trim(),
+                        articleIds
+                    })
+                });
+
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể tạo bản tin lúc này.'), 'error');
+                    return;
+                }
+
+                const created = await res.json();
+                const msg = created && created.title
+                    ? `Đã xuất bản bản tin "${created.title}" thành công!`
+                    : 'Đã xuất bản bản tin tuần thành công!';
+
+                try {
+                    sessionStorage.setItem(DIGEST_TOAST_KEY, msg);
+                } catch (_) {}
+
+                window.location.href = `${CTX}/digests`;
+            } catch (_) {
+                showToast('Lỗi kết nối tới máy chủ khi tạo bản tin.', 'error');
+            } finally {
+                quickSpinner?.classList.add('hidden');
+                createSpinner?.classList.add('hidden');
+                if (quickBtnText) quickBtnText.textContent = 'Tạo nhanh 5 bài chưa đọc';
+                if (createBtnText) createBtnText.textContent = 'Xuất bản bản tin';
+                if (quick5Btn) quick5Btn.disabled = getDigestCheckboxes().length === 0;
+                syncDigestSelectionUI();
+            }
+        }
+
+        // Tạo bản tin từ danh sách bài đã tick chọn
+        createForm?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const title = titleInput ? titleInput.value.trim() : '';
+            const articleIds = getSelectedDigestArticleIds();
+            await submitCreateDigest(title, articleIds, false);
+        });
+
+        // Nút "Tạo nhanh 5 bài chưa đọc"
+        quick5Btn?.addEventListener('click', async () => {
+            const top5Ids = getDigestCheckboxes()
+                .slice(0, 5)
+                .map((cb) => Number(cb.value))
+                .filter((id) => !Number.isNaN(id));
+
+            if (top5Ids.length === 0) {
+                showToast('Không có bài viết chưa đọc nào để tạo nhanh bản tin.', 'warning');
+                return;
+            }
+
+            const title = titleInput ? titleInput.value.trim() : '';
+            await submitCreateDigest(title, top5Ids, true);
+        });
+
+        // 3. Xóa bản tin (DELETE /api/digests/{id})
+        digestListContainer?.addEventListener('click', async (e) => {
+            const deleteBtn = e.target.closest('.delete-digest-btn');
+            if (!deleteBtn) return;
+
+            const id = deleteBtn.dataset.deleteDigestId;
+            if (!id) return;
+
+            if (!window.confirm('Bạn có chắc muốn xóa bản tin này? Link chia sẻ công khai sẽ không còn truy cập được.')) {
+                return;
+            }
+
+            deleteBtn.disabled = true;
+            try {
+                const res = await fetch(`${CTX}/api/digests/${encodeURIComponent(id)}`, {
+                    method: 'DELETE',
+                    headers: { 'Accept': 'application/json' }
+                });
+
+                if (!res.ok) {
+                    showToast(await extractErrorMessage(res, 'Không thể xóa bản tin.'), 'error');
+                    deleteBtn.disabled = false;
+                    return;
+                }
+
+                const card = deleteBtn.closest('.digest-card');
+                if (card) {
+                    card.classList.add('opacity-0', 'scale-95');
+                    setTimeout(() => {
+                        card.remove();
+                        if (digestListContainer.querySelectorAll('.digest-card').length === 0) {
+                            digestListContainer.innerHTML = `
+                                <div id="digestEmptyState"
+                                     class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+                                    <h3 class="text-base font-semibold text-slate-900">Chưa có bản tin nào được xuất bản</h3>
+                                    <p class="mt-1 text-sm text-slate-500 max-w-md mx-auto">
+                                        Bấm <strong>Tạo nhanh 5 bài chưa đọc</strong> hoặc chọn bài ở cột bên trái để tạo số tạp chí mới.
+                                    </p>
+                                </div>
+                            `;
+                        }
+                    }, 200);
+                }
+
+                adjustCounter('digestTotalCount', -1);
+                showToast('Đã xóa bản tin.', 'success');
+            } catch (_) {
+                showToast('Lỗi kết nối khi xóa bản tin.', 'error');
+                deleteBtn.disabled = false;
+            }
+        });
+    }
     // ==================== FLOATING CHATBOT TOGGLE (CƠ BẢN) ====================
 
     const chatToggleBtn = document.getElementById('chatbotToggleBtn');

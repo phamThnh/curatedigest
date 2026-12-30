@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Controller
@@ -34,31 +35,42 @@ public class ArticleController {
                                 @RequestParam(defaultValue = "9") int size,
                                 Model model) {
 
-        int safePage = Math.max(page, 0);
-        int safeSize = (size < 1 || size > 50) ? DEFAULT_PAGE_SIZE : size;
-        Page<Article> articlePage =articleService.getFilteredArticles(status,tag,favorite,category,q,sort,safePage,safeSize);
-        // Nếu người dùng truyền ?page vượt quá tổng số trang
-        // (vd: sau khi xóa bài cuối trang), lùi về trang cuối hợp lệ
-        if(articlePage.getTotalPages() > 0 && safePage >= articlePage.getTotalPages()) {
-            safePage = articlePage.getTotalPages() - 1;
-            articlePage =articleService.getFilteredArticles(status,tag,favorite,category,q,sort,safePage,safeSize);
+        boolean isCleanupTab = tab != null && "cleanup".equalsIgnoreCase(tab.trim());
+
+        if (isCleanupTab) {
+            model.addAttribute("deadArticles", articleService.getDeadLinkArticles());
+            model.addAttribute("staleArticles", articleService.getStaleArticles());
+            model.addAttribute("articles", List.of());
+            model.addAttribute("currentPage", 0);
+            model.addAttribute("totalPages", 0);
+            model.addAttribute("totalElements", 0L);
+        } else {
+            int safePage = Math.max(page, 0);
+            int safeSize = (size < 1 || size > 50) ? DEFAULT_PAGE_SIZE : size;
+            Page<Article> articlePage = articleService.getFilteredArticles(status, tag, favorite, category, q, sort, safePage, safeSize);
+
+            // Nếu ?page vượt quá tổng số trang (vd: sau khi xóa bài cuối trang), lùi về trang cuối hợp lệ
+            if (articlePage.getTotalPages() > 0 && safePage >= articlePage.getTotalPages()) {
+                safePage = articlePage.getTotalPages() - 1;
+                articlePage = articleService.getFilteredArticles(status, tag, favorite, category, q, sort, safePage, safeSize);
+            }
+
+            model.addAttribute("articles", articlePage.getContent());
+            model.addAttribute("currentPage", articlePage.getNumber());
+            model.addAttribute("totalPages", articlePage.getTotalPages());
+            model.addAttribute("totalElements", articlePage.getTotalElements());
         }
 
-        Map<String,Long> stats = articleService.getStatusStats();
-        model.addAttribute("articles", articlePage.getContent());
-        model.addAttribute("currentPage", articlePage.getNumber());
-        model.addAttribute("totalPages", articlePage.getTotalPages());
-        model.addAttribute("totalElements", articlePage.getTotalElements());
-
+        Map<String, Long> stats = articleService.getStatusStats();
         model.addAttribute("tags", articleService.getAllTags());
         model.addAttribute("categories", articleService.getAllCategories());
 
-        model.addAttribute("totalCount",stats.getOrDefault("total",0L));
-        model.addAttribute("unreadCount",stats.getOrDefault("unread",0L));
-        model.addAttribute("readingCount",stats.getOrDefault("reading",0L));
-        model.addAttribute("archivedCount",stats.getOrDefault("archived",0L));
+        model.addAttribute("totalCount", stats.getOrDefault("total", 0L));
+        model.addAttribute("unreadCount", stats.getOrDefault("unread", 0L));
+        model.addAttribute("readingCount", stats.getOrDefault("reading", 0L));
+        model.addAttribute("archivedCount", stats.getOrDefault("archived", 0L));
 
-        model.addAttribute("activeTab",tab);
+        model.addAttribute("activeTab", isCleanupTab ? "cleanup" : tab);
         return "index";
     }
 
@@ -153,6 +165,22 @@ public class ArticleController {
     @ResponseBody
     public ResponseEntity<Void> deleteArticle(@PathVariable Long id) {
         articleService.deleteArticle(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    //Kích hoạt quét link chết thủ công và trả về kết quả thống kê.
+    @PostMapping("/api/articles/scan-dead-links")
+    @ResponseBody
+    public ResponseEntity<Map<String, Integer>> scanDeadLinks() {
+        Map<String ,Integer> map = articleService.scanDeadLinks();
+        return ResponseEntity.status(HttpStatus.OK).body(map);
+    }
+
+    //Xóa hàng loạt bài viết đã chọn.
+    @DeleteMapping("/api/articles/batch")
+    @ResponseBody
+    public ResponseEntity<Void> deleteBatch(@RequestBody List<Long> ids) {
+        articleService.deleteArticlesBatch(ids);
         return ResponseEntity.noContent().build();
     }
 }

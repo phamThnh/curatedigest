@@ -15,8 +15,8 @@ import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.net.URI;
-import java.net.URISyntaxException;
+import java.io.IOException;
+import java.net.*;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.function.Function;
@@ -339,5 +339,119 @@ public class ArticleService {
     private String truncate(String value, int maxLength) {
         if (value == null || value.length() <= maxLength) return value;
         return value.substring(0, maxLength);
+    }
+
+    //=========PHÂN HỆ DỌN DẸP
+    public LinkHealthStatus checkSingleUrlHealth(String url) {
+        if (url == null || url.isBlank()) {
+            return LinkHealthStatus.UNREACHABLE;
+        }
+
+        String cleanUrl = url.trim();
+        HttpURLConnection conn = null;
+        try {
+            URI uri = URI.create(cleanUrl);
+            String scheme = uri.getScheme();
+            if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))) {
+                return LinkHealthStatus.UNREACHABLE;
+            }
+
+            URL targetUrl = uri.toURL();
+            conn = (HttpURLConnection) targetUrl.openConnection();
+            conn.setRequestMethod("HEAD");
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+
+            int code = conn.getResponseCode();
+
+            // Một số trang chặn HEAD (405) dù mở GET vẫn sống
+            if (code == HttpURLConnection.HTTP_BAD_METHOD) {
+                conn.disconnect();
+                conn = (HttpURLConnection) targetUrl.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                conn.setRequestProperty("User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+                code = conn.getResponseCode();
+            }
+
+            if (code == HttpURLConnection.HTTP_NOT_FOUND || code == HttpURLConnection.HTTP_GONE) {
+                return LinkHealthStatus.DEAD_404;
+            }
+            if (code >= 500) {
+                return LinkHealthStatus.UNREACHABLE;
+            }
+            return LinkHealthStatus.ALIVE;
+
+        } catch (Exception e) {
+            // Bao gồm IllegalArgumentException (URI lỗi), MalformedURLException, IOException/SocketTimeoutException
+            return LinkHealthStatus.UNREACHABLE;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    //Quét toàn bộ bài viết trong DB, cập nhật linkHealth, lastHttpStatus,
+    // lastCheckedAt và trả về thống kê (totalScanned, aliveCount, deadCount).
+    public Map<String, Integer> scanDeadLinks() {
+        List<Article> articles = articleRepository.findAll();
+        int alive = 0;
+        int dead = 0;
+        LocalDateTime now = LocalDateTime.now();
+
+        for (Article a : articles) {
+            LinkHealthStatus health = checkSingleUrlHealth(a.getUrl());
+            a.setLinkHealth(health);
+            a.setLastCheckedAt(now);
+
+            if (health == LinkHealthStatus.ALIVE) {
+                a.setLastHttpStatus(200);
+                alive++;
+            } else {
+                a.setLastHttpStatus(health == LinkHealthStatus.DEAD_404 ? 404 : 0);
+                dead++;
+            }
+        }
+
+        if (!articles.isEmpty()) {
+            articleRepository.saveAll(articles);
+        }
+
+        return Map.of(
+                "totalScanned", articles.size(),
+                "aliveCount", alive,
+                "deadCount", dead
+        );
+    }
+
+    //Lấy danh sách bài viết có linkHealth != LinkHealthStatus.ALIVE.
+    @Transactional(readOnly = true)
+    public List<Article> getDeadLinkArticles() {
+        List<Article> articles = articleRepository.findByLinkHealthNot(LinkHealthStatus.ALIVE);
+        if(articles == null) return Collections.EMPTY_LIST;
+        return articles;
+    }
+
+    //Tính mốc LocalDateTime.now().minusMonths(6)
+    //và gọi articleRepository.findStaleArticles().
+    public List<Article> getStaleArticles() {
+        LocalDateTime expired = LocalDateTime.now().minusMonths(6);
+        List<Article> articles = articleRepository.findStaleArticles(expired);
+        if(articles == null) return Collections.EMPTY_LIST;
+        return articles;
+    }
+
+    //Xóa hàng loạt bài viết theo danh sách ID.
+    @Transactional
+    public void deleteArticlesBatch(List<Long> ids) {
+        if (ids == null) throw new IllegalArgumentException("Id không hợp lệ");
+        articleRepository.deleteAllByIdInBatch(ids);
     }
 }
